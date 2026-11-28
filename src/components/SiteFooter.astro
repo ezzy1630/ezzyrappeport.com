@@ -1,0 +1,74 @@
+---
+import Sprite from './room/Sprite.astro';
+import { site } from '../data/site';
+import { getLiveData } from '../data/live';
+import { pacificDate } from '../lib/text';
+
+const live = await getLiveData();
+const commit = live.latestCommit;
+---
+<footer class="site-footer page">
+  <div class="inner">
+    <div class="who">
+      <Sprite id="ezzy" scale={2} />
+      <span class="name">{site.name}</span>
+    </div>
+
+    <ul class="links" aria-label="Elsewhere">
+      {site.links.map((l) => <li><a href={l.href} rel="me">{l.label}</a></li>)}
+    </ul>
+
+    {/* Plain text on purpose: X DMs are the main contact. */}
+    <p class="email">{site.contact.email}</p>
+
+    {commit && (
+      <p class="commit">
+        <span class="commit-label">Latest public commit</span>
+        <a href={commit.url}><span class="msg">{commit.message}</span></a>
+        <span class="commit-meta">{commit.repo.split('/')[1]}, <time datetime={commit.date}>{pacificDate(commit.date)}</time></span>
+      </p>
+    )}
+  </div>
+</footer>
+
+<style>
+  .site-footer { margin-top: var(--s-9); padding-bottom: var(--s-7); }
+  .inner {
+    border-top: 1px solid var(--rule);
+    padding-top: var(--s-5);
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--s-3);
+    font-size: var(--text-sm);
+    color: var(--muted);
+  }
+  .who { display: flex; align-items: center; gap: var(--s-3); color: var(--ink); }
+  .who :global(svg) { flex: none; }
+  .name { font-size: var(--text-base); font-weight: 620; }
+
+  .links { list-style: none; padding: 0; display: flex; flex-wrap: wrap; column-gap: var(--s-4); margin-left: calc(-1 * var(--s-2)); }
+  .links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    min-width: var(--tap);
+    padding-inline: var(--s-2);
+    font-size: var(--text-base);
+  }
+
+  .email { font-size: var(--text-base); color: var(--muted); user-select: all; -webkit-user-select: all; }
+
+  .commit { display: grid; gap: 2px; max-width: 34rem; line-height: 1.45; }
+  .commit-label { color: var(--muted); }
+  .commit a { color: var(--ink); text-decoration-color: var(--rule); font-size: var(--text-base); padding-block: 10px; margin-block: -7px; }
+  .commit a:hover { text-decoration-color: currentColor; }
+  .msg { overflow-wrap: anywhere; }
+
+  @media (min-width: 48rem) {
+    .inner { grid-template-columns: 1fr auto; align-items: center; column-gap: var(--s-6); }
+    .links { margin-left: 0; margin-right: calc(-1 * var(--s-2)); column-gap: var(--s-2); }
+    .links a { justify-content: center; }
+    .email, .commit { grid-column: 1 / -1; }
+    .commit { margin-top: var(--s-2); }
+  }
+</style>

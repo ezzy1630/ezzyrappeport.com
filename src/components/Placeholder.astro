@@ -1,0 +1,34 @@
+---
+/**
+ * A visible stand-in for material Ezzy still has to supply (a project's `todo`).
+ * Deliberately looks like a paper tag, not like finished content.
+ */
+interface Props { text: string; label?: string }
+const { text, label = 'Still to add' } = Astro.props;
+---
+<aside class="placeholder" aria-label={`${label}: ${text}`}>
+  <span class="label">{label}</span>
+  <p>{text}</p>
+</aside>
+
+<style>
+  .placeholder {
+    display: grid;
+    gap: var(--s-1);
+    padding: var(--s-4) var(--s-5);
+    min-height: 7.5rem;
+    align-content: center;
+    background:
+      repeating-linear-gradient(135deg, transparent 0 10px, rgb(216 190 114 / 0.12) 10px 20px),
+      var(--tag);
+    border: 1.5px dashed var(--tag-edge);
+    border-radius: var(--radius);
+    color: var(--tag-ink);
+  }
+  .label {
+    font-size: var(--text-sm);
+    font-weight: 650;
+    letter-spacing: 0.02em;
+  }
+  p { font-size: var(--text-base); color: var(--ink); }
+</style>

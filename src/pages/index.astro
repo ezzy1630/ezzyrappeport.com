@@ -1,7 +1,179 @@
 ---
-// Placeholder owned by the pages lane; replaced by the real home page.
-import { getCollection } from 'astro:content';
-const projects = (await getCollection('projects')).sort((a, b) => a.data.order - b.data.order);
+import Base from '../layouts/Base.astro';
+import Room from '../components/room/Room.astro';
+import Sprite from '../components/room/Sprite.astro';
+import PixelIcon from '../components/PixelIcon.astro';
+import { site } from '../data/site';
+import { getLiveData } from '../data/live';
+import { getRoomProjects, getAlsoProjects, toRoomProject, projectHref, spriteOf } from '../lib/projects';
+import { smart } from '../lib/text';
+
+const work = await getRoomProjects();
+const also = await getAlsoProjects();
+const live = await getLiveData();
+const roomProjects = work.map(toRoomProject);
 ---
-<html lang="en"><head><meta charset="utf-8" /><title>Ezzy Rappeport</title></head>
-<body><ul>{projects.map((p) => <li>{p.data.tier}: {p.data.name}</li>)}</ul></body></html>
+<Base description={site.intro}>
+  <header slot="before-main" class="room-slot">
+    <Room projects={roomProjects} live={live} />
+  </header>
+
+  <div class="page home">
+    <section class="intro" aria-labelledby="name">
+      <h1 id="name">{site.name}</h1>
+      <p class="lede">{smart(site.intro)}</p>
+      <ul class="facts">
+        {site.facts.map((f) => <li>{smart(f)}</li>)}
+      </ul>
+      <p class="contact">
+        <a href={site.contact.primary.href}>
+          <span>{site.contact.primary.label}</span>
+          <PixelIcon name="arrow-right" />
+        </a>
+      </p>
+    </section>
+
+    <section id="work" class="hang block" aria-labelledby="work-label">
+      <h2 id="work-label" class="section-label">Work</h2>
+      <ol class="work" role="list">
+        {work.map((p) => (
+          <li>
+            <a class="row" href={projectHref(p)}>
+              <span class="sprite" transition:name={`sprite-${p.id}`}>
+                <Sprite id={spriteOf(p)} scale={3} />
+              </span>
+              <span class="title">
+                <span class="name">{p.data.name}</span>
+                <PixelIcon name="arrow-right" class="go" />
+              </span>
+              <span class="one">{smart(p.data.oneLiner)}</span>
+            </a>
+          </li>
+        ))}
+      </ol>
+    </section>
+
+    <section id="also" class="hang block" aria-labelledby="also-label">
+      <h2 id="also-label" class="section-label">Also made</h2>
+      <ul class="also" role="list">
+        {also.map((p) => {
+          const link = p.data.links[0];
+          return (
+            <li>
+              {link ? (
+                <a href={link.href}><span class="name">{p.data.name}</span><PixelIcon name="arrow-out" /></a>
+              ) : (
+                <span class="name">{p.data.name}</span>
+              )}
+              <span class="dash" aria-hidden="true"> — </span>
+              <span class="one">{smart(p.data.oneLiner)}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  </div>
+</Base>
+
+<style>
+  /* The room lane owns the room's own sizing; this only centers it and lets it go edge to edge on phones. */
+  .room-slot { width: 100%; max-width: 80rem; margin-inline: auto; }
+
+  .home { padding-top: var(--s-7); }
+
+  /* Intro */
+  h1 { font-size: var(--text-h1); margin-bottom: var(--s-4); }
+  .lede { font-size: var(--text-lede); line-height: 1.5; color: var(--ink); max-width: 36rem; }
+  .facts {
+    list-style: none;
+    padding: 0;
+    margin-top: var(--s-5);
+    display: grid;
+    gap: var(--s-1);
+    color: var(--muted);
+  }
+  .facts li { position: relative; padding-left: 1.1rem; }
+  /* A two-by-two pixel bullet, echoing the room. */
+  .facts li::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0.72em;
+    width: 4px;
+    height: 4px;
+    background: var(--rule);
+    box-shadow: 0 0 0 0 transparent;
+    background: #C9BFAF;
+  }
+  .contact { margin-top: var(--s-5); }
+  .contact a {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    min-height: var(--tap);
+    font-weight: 600;
+    font-size: var(--text-base);
+  }
+  .contact a :global(.pixel-icon) { transition: transform 160ms ease; }
+  .contact a:hover :global(.pixel-icon) { transform: translateX(3px); }
+
+  .block { margin-top: var(--s-8); --hang-offset: 1.6rem; }
+  #also { --hang-offset: 0.15rem; }
+
+  /* Work list */
+  .work { list-style: none; padding: 0; border-top: 1px solid var(--rule); }
+  .work li { border-bottom: 1px solid var(--rule); }
+  .row {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    grid-template-areas: 'sprite title' 'one one';
+    column-gap: var(--s-4);
+    row-gap: var(--s-3);
+    align-items: center;
+    padding: var(--s-4) var(--s-3);
+    margin-inline: calc(-1 * var(--s-3));
+    color: inherit;
+    text-decoration: none;
+    border-radius: 6px;
+    transition: background-color 140ms ease;
+  }
+  .row:hover { background: var(--paper-deep); color: inherit; }
+  .row:focus-visible { outline-offset: -2px; }
+  .sprite { grid-area: sprite; display: block; width: 48px; height: 48px; color: var(--muted); }
+  .sprite :global(svg) { transition: transform 160ms cubic-bezier(0.3, 1.6, 0.5, 1); }
+  .row:hover .sprite :global(svg) { transform: translateY(-3px); }
+  .title { grid-area: title; display: flex; align-items: center; gap: var(--s-3); }
+  .name { font-weight: 620; color: var(--ink); }
+  .row .name { font-size: 1.1875rem; letter-spacing: -0.01em; }
+  .one { color: var(--muted); }
+  .row .one { grid-area: one; color: var(--ink-soft); }
+  .row :global(.go) { margin-left: auto; color: var(--muted); opacity: 0.5; transition: opacity 140ms ease, transform 160ms ease, color 140ms ease; }
+  .row:hover :global(.go), .row:focus-visible :global(.go) { opacity: 1; transform: translateX(2px); color: var(--link); }
+
+  /* Wider screens: the sprite hangs beside both lines. */
+  @media (min-width: 48rem) {
+    .row {
+      grid-template-areas: 'sprite title' 'sprite one';
+      grid-template-rows: auto 1fr;
+      row-gap: var(--s-1);
+      align-items: start;
+      padding-block: var(--s-5);
+    }
+    .title { min-height: 1.75rem; }
+  }
+
+  /* Also made: one line each */
+  .also { list-style: none; padding: 0; display: grid; gap: var(--s-3); }
+  .also li { color: var(--muted); }
+  .also a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: var(--tap);
+    padding-block: 10px;
+    margin-block: -10px;
+  }
+  .also a .name { color: var(--link); }
+  .also a:hover .name { color: var(--link-deep); }
+  .also a :global(.pixel-icon) { opacity: 0.7; }
+</style>

@@ -1,0 +1,67 @@
+---
+/**
+ * One project image: responsive AVIF/WebP via astro:assets, framed, tap to open full size.
+ * Very wide images bleed to the screen edges on phones; tall ones are height-capped and centered.
+ */
+import type { ImageMetadata } from 'astro';
+import { Picture, Image, getImage } from 'astro:assets';
+
+interface Props { src: ImageMetadata; alt: string; caption?: string | undefined }
+const { src, alt, caption } = Astro.props;
+
+const ratio = src.width / src.height;
+const shape = ratio >= 2.2 ? 'very-wide' : ratio < 0.9 ? 'tall' : 'wide';
+const isSvg = src.format === 'svg';
+
+const widths = [480, 720, 960, 1280, 1600, 2048].filter((w) => w < src.width).concat(Math.min(src.width, 2560));
+// Wide column on desktop (64rem), full width minus gutters below that.
+const sizes = '(min-width: 68rem) 64rem, calc(100vw - 2.5rem)';
+const full = isSvg ? src.src : (await getImage({ src, width: Math.min(src.width, 2560), format: 'webp' })).src;
+---
+<figure class:list={['figure', shape]}>
+  <a class="frame" href={full} aria-label={`${alt} (open full size)`}>
+    {isSvg ? (
+      <Image src={src} alt={alt} />
+    ) : (
+      <Picture src={src} alt={alt} widths={widths} sizes={sizes} formats={['avif', 'webp']} fallbackFormat="webp" />
+    )}
+  </a>
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>
+
+<style>
+  .figure { margin: 0; }
+  .frame {
+    display: block;
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--paper-deep);
+    box-shadow:
+      0 0 0 1px rgb(36 33 43 / 0.1),
+      0 1px 2px rgb(36 33 43 / 0.06),
+      0 14px 32px -18px rgb(36 33 43 / 0.4);
+    cursor: zoom-in;
+  }
+  .frame :global(img) { width: 100%; height: auto; }
+  .frame:focus-visible { outline-offset: 4px; border-radius: var(--radius); }
+
+  figcaption {
+    margin-top: var(--s-3);
+    max-width: var(--measure);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+    color: var(--muted);
+  }
+
+  /* Tall: cap the height so one screenshot never fills three screens. */
+  .tall .frame { width: fit-content; max-width: 100%; margin-inline: auto; }
+  .tall .frame :global(img) { width: auto; max-height: min(80svh, 56rem); }
+  .tall figcaption { margin-inline: auto; text-align: center; }
+
+  /* Very wide on phones: use every pixel of the screen width. */
+  @media (max-width: 47.99rem) {
+    .very-wide { margin-inline: calc(-1 * var(--gutter)); }
+    .very-wide .frame { border-radius: 0; box-shadow: 0 0 0 1px rgb(36 33 43 / 0.08); }
+    .very-wide figcaption { padding-inline: var(--gutter); }
+  }
+</style>

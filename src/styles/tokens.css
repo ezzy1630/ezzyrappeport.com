@@ -1,0 +1,62 @@
+/*
+ * Design tokens. Light only: every color is explicit, nothing follows the OS theme.
+ * The first five colors are shared with the room lane; keep them in sync with src/room.
+ */
+:root {
+  color-scheme: light;
+
+  /* Shared with the room */
+  --paper: #F5F1EA;
+  --ink: #24212B;
+  --muted: #6B6672;
+  --rule: #E4DDD1;
+  --link: #2C6A86;
+
+  /* Tints (pages only) */
+  --paper-deep: #EDE7DC;     /* hover rows, image backdrops */
+  --ink-soft: #3B3742;       /* long-form body text: a touch softer than headings */
+  --link-deep: #1F4F65;      /* link hover */
+  --tag: #FBF1CF;            /* paper-tag yellow: placeholders */
+  --tag-edge: #D8BE72;
+  --tag-ink: #5E4A12;
+  --selection: #F3DE9A;
+
+  /* Type: one family, Hanken Grotesk (digits are tabular by default). */
+  --font: 'Hanken Grotesk Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Scale. Nothing a visitor reads is below 15px; body copy is 17px. */
+  --text-sm: 0.9375rem;   /* 15px labels, captions, meta */
+  --text-base: 1.0625rem; /* 17px body */
+  --text-lede: 1.1875rem; /* 19px intro and one-liners */
+  --text-h1: 1.875rem;    /* 30px */
+  --text-h1-project: clamp(2rem, 1.55rem + 1.9vw, 2.75rem);
+
+  --leading: 1.6;
+  --leading-tight: 1.2;
+
+  /* Spacing, 4px base */
+  --s-1: 0.25rem;
+  --s-2: 0.5rem;
+  --s-3: 0.75rem;
+  --s-4: 1rem;
+  --s-5: 1.5rem;
+  --s-6: 2rem;
+  --s-7: 3rem;
+  --s-8: 4rem;
+  --s-9: 6rem;
+
+  /* Layout */
+  --measure: 40rem;   /* reading column */
+  --wide: 64rem;      /* images and hanging labels */
+  --gutter: 1.25rem;
+  --radius: 10px;
+  --tap: 44px;
+}
+
+@media (min-width: 48rem) {
+  :root {
+    --gutter: 2rem;
+    --text-lede: 1.3125rem; /* 21px */
+    --text-h1: 2.125rem;
+  }
+}
