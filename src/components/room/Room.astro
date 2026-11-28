@@ -171,6 +171,9 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
 
 <style>
   .room {
+    /* The canvas is whole columns wide and centred, so it can overhang the viewport by a pixel. Clip
+       (not hidden) so the phone card's position: sticky still works. */
+    overflow-x: clip;
     /* Scale and composition are decided here; the script reads them back, so CSS and canvas agree. */
     --s: 4;
     --layout: wide;
