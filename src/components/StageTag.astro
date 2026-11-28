@@ -14,36 +14,17 @@ interface Props {
 }
 const { stage, quiet = false, class: className } = Astro.props;
 ---
-<span class:list={['stage-tag', { quiet }, className]} data-stage={stage}>{STAGE_LABEL[stage]}</span>
+<span class:list={['stage-tag', 'paper-tag', { quiet }, className]} data-stage={stage}>{STAGE_LABEL[stage]}</span>
 
 <style>
+  /* The paper tag itself lives in base.css; this sets the tint per stage. */
   .stage-tag {
-    --fill: #FFFDF8;
-    --edge: var(--ink);
-    --text: var(--ink);
-    --shadow: #D8CFC1;
-    display: inline-block;
-    flex: none;
     position: relative;
-    padding: 3px 7px 2px;
-    font-size: 0.75rem;
-    font-weight: 600;
-    line-height: 1.25;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    font-variant-numeric: lining-nums proportional-nums;
-    white-space: nowrap;
-    color: var(--text);
-    background: var(--fill);
-    border: 1px solid var(--edge);
-    border-radius: 1px;
-    box-shadow: 2px 2px 0 var(--shadow);
-    transform: rotate(-1.5deg);
     user-select: none;
     -webkit-user-select: none;
   }
 
-  .stage-tag[data-stage='prototype'] { --fill: #FFFDF8; }
+  .stage-tag[data-stage='prototype'] { --fill: var(--card); }
   .stage-tag[data-stage='in-development'] { --fill: #FBEBC8; }
   .stage-tag[data-stage='first-place'] { --fill: #F7DE8E; }
   .stage-tag[data-stage='shipped'] { --fill: #E1EBD6; }
@@ -59,7 +40,7 @@ const { stage, quiet = false, class: className } = Astro.props;
     --edge: #C4BBAE;
     --text: var(--muted);
     padding: 2px 6px 1px;
-    background: color-mix(in srgb, var(--fill) 60%, #FFFDF8);
+    background: color-mix(in srgb, var(--fill) 60%, var(--card));
     box-shadow: none;
     transform: rotate(-1deg);
   }

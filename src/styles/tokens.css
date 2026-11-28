@@ -16,6 +16,8 @@
   --paper-deep: #EDE7DC;     /* hover rows, image backdrops */
   --ink-soft: #3B3742;       /* long-form body text: a touch softer than headings */
   --link-deep: #1F4F65;      /* link hover */
+  --rule-deep: #D8CFC1;      /* resting underline on quiet links, tag shadows */
+  --card: #FFFDF8;           /* paper tags and cards */
   --tag: #FBF1CF;            /* paper-tag yellow: placeholders */
   --tag-edge: #D8BE72;
   --tag-ink: #5E4A12;
@@ -50,6 +52,7 @@
   --wide: 64rem;      /* images and hanging labels */
   --gutter: 1.25rem;
   --radius: 10px;
+  --radius-frame: 4px; /* images and placeholders: a print on paper, not an app card */
   --tap: 44px;
 }
 

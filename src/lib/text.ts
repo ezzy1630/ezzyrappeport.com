@@ -13,12 +13,6 @@ export function smart(input: string): string {
     .replace(/\.\.\./g, '…');
 }
 
-/** "Justin Lee", "Justin Lee and George Gong", "A, B and C". */
-export function joinNames(names: readonly string[]): string {
-  if (names.length <= 1) return names.join('');
-  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-}
-
 /**
  * `since` is a calendar date parsed as UTC midnight, so format it in UTC;
  * formatting in Pacific would show the previous day.
