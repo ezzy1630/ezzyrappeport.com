@@ -1,6 +1,6 @@
 ---
 name: "Hachi"
-oneLiner: "Forecasts how you’ll feel tomorrow from your smartwatch history."
+oneLiner: "Predicts when you’re going to get sick, before you feel it, from the smartwatch data you already have. Runs fully on your own machine."
 tier: also
 order: 4
 since: 2026-10-10
