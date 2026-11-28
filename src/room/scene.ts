@@ -12,7 +12,7 @@ import * as F from './sprites/furniture.ts';
 
 export type ObjectId =
   | 'downright' | 'caveira' | 'monkeyclaw' | 'kutta' | 'etch' | 'dishwatch' | 'argyph'
-  | 'flowe' | 'coops' | 'mathpilot';
+  | 'flowe' | 'coops' | 'mathpilot' | 'izu';
 export type Rect = readonly [number, number, number, number];
 type Pt = readonly [number, number];
 
@@ -495,10 +495,25 @@ const DRAW: Record<ObjectId, Draw> = {
   mathpilot(p, s, st, on, since, x, y) {
     p.blit(O.BOOK, x + (on ? -1 : 0), y - (on ? 2 : 0));
   },
+  izu(p, s, st, on, since, x, y) {
+    p.blit(O.GRAPH, x, y);
+    if (!on) return;
+    // A new commit runs down the branch and merges; the merge commit lights up, then it goes again.
+    const path = O.GRAPH_BRANCH;
+    const n = st.still ? path.length : Math.floor(since / 70) % (path.length + 9);
+    if (n < path.length) {
+      const [hx, hy] = path[n];
+      p.px(x + hx, y + hy, C.y);
+      if (n > 0) p.px(x + path[n - 1][0], y + path[n - 1][1], C.Y);
+    } else {
+      p.rect(x + 13, y + 4, 3, 1, C.y);
+      p.vline(x + 14, y + 3, 3, C.y);
+    }
+  },
 };
 
 /** z-order: wall things first, then desk things back to front. */
-const ORDER: ObjectId[] = ['argyph', 'coops', 'mathpilot', 'dishwatch', 'monkeyclaw', 'kutta', 'etch', 'flowe', 'caveira', 'downright'];
+const ORDER: ObjectId[] = ['argyph', 'coops', 'izu', 'mathpilot', 'dishwatch', 'monkeyclaw', 'kutta', 'etch', 'flowe', 'caveira', 'downright'];
 
 /* ------------------------------------------------------------------ Ezzy */
 
@@ -826,6 +841,7 @@ const WIDE: Layout = {
     flowe: { at: [156, 73], box: [156, 73, 8, 13], hit: [154, 68, 11, 19], tag: [160, 91], drop: 3 },
     caveira: { at: [165, 73], box: [165, 73, 16, 13], hit: [164, 66, 17, 21], tag: [172, 91], drop: 9 },
     downright: { at: [182, 75], box: [182, 75, 25, 11], hit: [181, 68, 25, 19], tag: [194, 91], drop: 3 },
+    izu: { at: [108, 15], box: [108, 15, 18, 14], hit: [106, 13, 22, 18], tag: [117, 29], drop: 4 },
   },
   furniture(p, ox, st) {
     // Kitchenette on the left: shelf, counter, green cabinet, faucet.
@@ -891,6 +907,7 @@ const TALL: Layout = {
     flowe: { at: [67, 125], box: [67, 125, 8, 13], hit: [61, 118, 15, 20], tag: [71, 143], drop: 3 },
     caveira: { at: [76, 125], box: [76, 125, 16, 13], hit: [76, 116, 17, 22], tag: [83, 143], drop: 9 },
     downright: { at: [94, 127], box: [94, 127, 25, 11], hit: [93, 118, 27, 20], tag: [106, 143], drop: 3 },
+    izu: { at: [26, 36], box: [26, 36, 18, 14], hit: [24, 34, 22, 18], tag: [35, 50], drop: 1 },
   },
   furniture(p, ox, st) {
     const [wx, wy, ww, wh] = TALL.window;

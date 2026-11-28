@@ -4,7 +4,7 @@ import { BUST } from './ezzy.ts';
 
 /** Every id the room can draw. Room-tier project files must use one of these as `sprite`. */
 export const OBJECT_IDS: readonly ObjectId[] = [
-  'downright', 'caveira', 'monkeyclaw', 'kutta', 'etch', 'dishwatch', 'argyph', 'flowe', 'coops', 'mathpilot',
+  'downright', 'caveira', 'monkeyclaw', 'kutta', 'etch', 'dishwatch', 'argyph', 'flowe', 'coops', 'mathpilot', 'izu',
 ];
 
 const cache = new Map<string, Sprite>();
