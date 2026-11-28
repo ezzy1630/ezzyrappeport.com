@@ -7,7 +7,6 @@ stage: in-development
 since: 2026-10-29
 sprite: kutta
 role: "Solo"
-status: "In active development."
 stack: ["C++20", "CUDA", "Metal", "Qt 6"]
 links:
   - { label: "GitHub", href: "https://github.com/ezzy1630/Kutta" }

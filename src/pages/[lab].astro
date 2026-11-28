@@ -9,6 +9,11 @@ import Sprite from '../components/room/Sprite.astro';
 import type { LiveData, RoomProject } from '../room/contract';
 import { getLiveData } from '../data/live';
 
+// Dev only: the production build emits no /room-lab/ page.
+export function getStaticPaths() {
+  return import.meta.env.DEV ? [{ params: { lab: 'room-lab' } }] : [];
+}
+
 const entries = (await getCollection('projects')).sort((a, b) => a.data.order - b.data.order);
 const alsoSprites: Record<string, string> = { flowe: 'flowe', coops: 'coops', mathpilot: 'mathpilot' };
 const projects: RoomProject[] = entries

@@ -7,7 +7,6 @@ stage: shipped
 since: 2026-08-01
 sprite: downright
 role: "Solo creator"
-status: "Shipped. Version 1.0.28, released Nov 27, 2026."
 stack: ["Swift", "AppKit", "TextKit 2", "Quick Look", "Sparkle"]
 facts:
   - { label: "GitHub stars", value: "95" }
