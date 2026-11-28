@@ -1,5 +1,6 @@
 ---
 import Sprite from './room/Sprite.astro';
+import CopyEmail from './CopyEmail.astro';
 import { site } from '../data/site';
 import { getLiveData } from '../data/live';
 import { pacificDate } from '../lib/text';
@@ -11,14 +12,18 @@ const commit = live.latestCommit;
   <div class="inner">
     <div class="who">
       <Sprite id="ezzy" scale={2} />
-      <span class="name">{site.name}</span>
+      <div class="sig">
+        <span class="name">{site.name}</span>
+        <p class="email">
+          <a href={`mailto:${site.contact.email}`}>{site.contact.email}</a>
+          <CopyEmail email={site.contact.email} text />
+        </p>
+      </div>
     </div>
 
     <ul class="links" aria-label="Elsewhere">
       {site.links.map((l) => <li><a href={l.href} rel="me">{l.label}</a></li>)}
     </ul>
-
-    <p class="email"><a href={`mailto:${site.contact.email}`}>{site.contact.email}</a></p>
 
     {commit && (
       <p class="commit">
@@ -41,7 +46,8 @@ const commit = live.latestCommit;
     font-size: var(--text-sm);
     color: var(--muted);
   }
-  .who { display: flex; align-items: center; gap: var(--s-3); color: var(--ink); }
+  .who { display: flex; align-items: center; gap: var(--s-3); color: var(--ink); min-width: 0; }
+  .sig { display: grid; min-width: 0; line-height: 1.3; }
   .who :global(svg) { flex: none; }
   .name { font-size: var(--text-base); font-weight: 620; }
 
@@ -55,7 +61,15 @@ const commit = live.latestCommit;
     font-size: var(--text-base);
   }
 
-  .email { font-size: var(--text-base); color: var(--muted); user-select: all; -webkit-user-select: all; }
+  .email { display: flex; flex-wrap: wrap; align-items: center; column-gap: 2px; margin-block: -6px; font-size: var(--text-base); }
+  .email a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    color: var(--ink);
+    text-decoration-color: #D8CFC1;
+  }
+  .email a:hover { color: var(--link-deep); text-decoration-color: currentColor; }
 
   .commit { display: grid; gap: 2px; max-width: 34rem; line-height: 1.45; }
   .commit-label { color: var(--muted); }
@@ -67,7 +81,7 @@ const commit = live.latestCommit;
     .inner { grid-template-columns: 1fr auto; align-items: center; column-gap: var(--s-6); }
     .links { margin-left: 0; margin-right: calc(-1 * var(--s-2)); column-gap: var(--s-2); }
     .links a { justify-content: center; }
-    .email, .commit { grid-column: 1 / -1; }
+    .commit { grid-column: 1 / -1; }
     .commit { margin-top: var(--s-2); }
   }
 </style>

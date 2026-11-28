@@ -3,6 +3,7 @@ name: "Downright"
 oneLiner: "A native Mac app for reading and editing Markdown. Free and open source."
 tier: room
 order: 1
+stage: shipped
 since: 2026-08-01
 sprite: downright
 role: "Solo creator"

@@ -1,0 +1,66 @@
+---
+/**
+ * Where a project stands: a small paper tag, cousin of the room's hanging name tags.
+ * The DOM text stays in sentence case ("In development") so screen readers say words, not letters;
+ * CSS sets it in caps.
+ */
+import { STAGE_LABEL, type Stage } from '../lib/stage';
+
+interface Props {
+  stage: Stage;
+  /** Quieter tag for the Also made list: no offset shadow, softer edge. */
+  quiet?: boolean;
+  class?: string;
+}
+const { stage, quiet = false, class: className } = Astro.props;
+---
+<span class:list={['stage-tag', { quiet }, className]} data-stage={stage}>{STAGE_LABEL[stage]}</span>
+
+<style>
+  .stage-tag {
+    --fill: #FFFDF8;
+    --edge: var(--ink);
+    --text: var(--ink);
+    --shadow: #D8CFC1;
+    display: inline-block;
+    flex: none;
+    position: relative;
+    padding: 3px 7px 2px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    font-variant-numeric: lining-nums proportional-nums;
+    white-space: nowrap;
+    color: var(--text);
+    background: var(--fill);
+    border: 1px solid var(--edge);
+    border-radius: 1px;
+    box-shadow: 2px 2px 0 var(--shadow);
+    transform: rotate(-1.5deg);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .stage-tag[data-stage='prototype'] { --fill: #FFFDF8; }
+  .stage-tag[data-stage='in-development'] { --fill: #FBEBC8; }
+  .stage-tag[data-stage='first-place'] { --fill: #F7DE8E; }
+  .stage-tag[data-stage='shipped'] { --fill: #E1EBD6; }
+  .stage-tag[data-stage='in-use'] { --fill: #DCE8EC; }
+  .stage-tag[data-stage='paused'] {
+    --fill: #ECE7DF;
+    --edge: #8F8996;
+    --text: var(--muted);
+  }
+
+  /* Also made: the same tag lying flatter on the page, its tint washed toward paper. */
+  .stage-tag.quiet {
+    --edge: #C4BBAE;
+    --text: var(--muted);
+    padding: 2px 6px 1px;
+    background: color-mix(in srgb, var(--fill) 60%, #FFFDF8);
+    box-shadow: none;
+    transform: rotate(-1deg);
+  }
+</style>

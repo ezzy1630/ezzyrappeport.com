@@ -1,6 +1,7 @@
 import { defineCollection } from 'astro:content';
 import { glob } from 'astro/loaders';
 import { z } from 'astro/zod';
+import { STAGES } from './lib/stage';
 
 /**
  * One Markdown file per project in src/content/projects/.
@@ -25,6 +26,8 @@ const projects = defineCollection({
       role: z.string().optional(),
       credits: z.array(z.string()).default([]),
       status: z.string().optional(),
+      /** Where it stands, shown as a paper tag. Labels live in src/lib/stage.ts. */
+      stage: z.enum(STAGES).optional(),
       stack: z.array(z.string()).default([]),
       /** Short, verified numbers. Each must have a source in the dossier. */
       facts: z.array(z.object({ label: z.string(), value: z.string() })).default([]),

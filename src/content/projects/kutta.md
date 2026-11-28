@@ -3,6 +3,7 @@ name: "Kutta"
 oneLiner: "A CFD solver for car aerodynamics, written from the first equation up: hand-written GPU kernels, algebraic multigrid, research-grade turbulence physics and its own mesher, built to go head to head with Ansys Fluent."
 tier: room
 order: 4
+stage: in-development
 since: 2026-10-29
 sprite: kutta
 role: "Solo"
