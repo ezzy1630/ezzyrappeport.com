@@ -1,0 +1,23 @@
+---
+// TODO(room lane, later): swap the sprite for the room at night (lamp off, Ezzy gone home).
+import Base from '../layouts/Base.astro';
+import Sprite from '../components/room/Sprite.astro';
+import PixelIcon from '../components/PixelIcon.astro';
+---
+<Base title="Not found" description="This page doesn’t exist." noindex>
+  <div class="page lost">
+    <div class="sprite"><Sprite id="ezzy" scale={6} /></div>
+    <h1>Nothing on the desk here.</h1>
+    <p>This page doesn’t exist, or it moved.</p>
+    <p class="back"><a href="/"><PixelIcon name="arrow-left" /> Back to the desk</a></p>
+  </div>
+</Base>
+
+<style>
+  .lost { padding-top: clamp(4rem, 14vh, 9rem); }
+  .sprite { width: 96px; height: 96px; color: var(--muted); margin-bottom: var(--s-6); }
+  h1 { font-size: var(--text-h1); margin-bottom: var(--s-3); }
+  p { color: var(--ink-soft); }
+  .back { margin-top: var(--s-4); }
+  .back a { display: inline-flex; align-items: center; gap: var(--s-2); min-height: var(--tap); font-weight: 600; }
+</style>

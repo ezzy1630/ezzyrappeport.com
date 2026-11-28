@@ -1,0 +1,39 @@
+---
+/**
+ * Tiny pixel-drawn glyphs (the font's subset has no arrows, and these match the room).
+ * Drawn on a small grid, rendered as crisp rects at an integer scale.
+ */
+const GLYPHS = {
+  'arrow-right': ['....#...', '.....#..', '......#.', '########', '......#.', '.....#..', '....#...'],
+  'arrow-left': ['...#....', '..#.....', '.#......', '########', '.#......', '..#.....', '...#....'],
+  'arrow-out': ['.#####', '....##', '...#.#', '..#..#', '.#....', '#.....'],
+} as const;
+
+interface Props {
+  name: keyof typeof GLYPHS;
+  scale?: number;
+  class?: string;
+}
+const { name, scale = 2, class: className } = Astro.props;
+const rows = GLYPHS[name];
+const w = rows[0].length;
+const h = rows.length;
+const rects: { x: number; y: number }[] = [];
+rows.forEach((row, y) => [...row].forEach((c, x) => c === '#' && rects.push({ x, y })));
+---
+<svg
+  class:list={['pixel-icon', className]}
+  width={w * scale}
+  height={h * scale}
+  viewBox={`0 0 ${w} ${h}`}
+  fill="currentColor"
+  shape-rendering="crispEdges"
+  aria-hidden="true"
+  focusable="false"
+>
+  {rects.map((r) => <rect x={r.x} y={r.y} width="1" height="1" />)}
+</svg>
+
+<style>
+  .pixel-icon { display: inline-block; flex: none; vertical-align: middle; }
+</style>
