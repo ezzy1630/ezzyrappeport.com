@@ -6,11 +6,11 @@ order: 3
 since: 2026-05-14
 sprite: monkeyclaw
 role: "Team project"
-status: "Won the NemoClaw track at the NVIDIA × ASUS hackathon at UC Santa Cruz, May 2026."
+status: "1st place at the NVIDIA × ASUS Hackathon at UC Santa Cruz, May 2026."
 credits: ["Justin Lee", "George Gong"]
 stack: ["Python", "FastAPI", "SQLite", "NVIDIA Nemotron", "MCP"]
 facts:
-  - { label: "Result", value: "1st place, NemoClaw track" }
+  - { label: "Result", value: "1st place" }
   - { label: "Fine-tune", value: "Nemotron-3-Nano-4B, LoRA" }
   - { label: "Tests", value: "1,000+" }
 links:
