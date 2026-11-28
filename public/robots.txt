@@ -1,4 +1,6 @@
+# AI use preferences (contentsignals.org), Ezzy's call on Sat 28 Nov 2026: search, answers and training are all fine.
 User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=yes
 Allow: /
 
 Sitemap: https://www.ezzyrappeport.com/sitemap-index.xml
