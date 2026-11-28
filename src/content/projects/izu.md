@@ -1,6 +1,6 @@
 ---
 name: "Izu"
-oneLiner: "Version control in Rust, built for people and coding agents working in parallel."
+oneLiner: "Run a swarm of agents on one repo without breaking main. Izu is version control written from scratch in Rust: every agent gets its own workspace, and a change lands only after its checks pass on the exact code being merged."
 tier: also
 order: 6
 stage: in-development
@@ -20,6 +20,6 @@ images:
 draftBody: true
 ---
 
-When people and coding agents edit one repository at the same time, Git leaves the hard parts to you: worktrees to set up, stashes to remember, and tests that ran on each branch but never on the code that actually lands. Two changes can each pass and still break main once they're merged.
+When many agents edit one repository at the same time, Git leaves the hard parts to you: worktrees to set up, stashes to remember, and tests that ran on each branch but never on the code that actually lands. Two changes can each pass and still break main once they're merged.
 
-Izu is a version-control engine written from scratch in Rust, built so that parallel work is the normal case. Every person and agent gets a private workspace, unfinished work is saved as checkpoints instead of throwaway commits, and a change lands only after its checks pass on the exact merged result. A stale, missing or failed check blocks it. The command line, a typed JSON API and an MCP server all drive the same engine, and Git import and publishing are there when you need them.
+Izu is a version-control engine written from scratch in Rust, built so that parallel work is the normal case. Every agent gets a private workspace, unfinished work is saved as checkpoints instead of throwaway commits, and a change lands only after its checks pass on the exact merged result. A stale, missing or failed check blocks it. The command line, a typed JSON API and an MCP server all drive the same engine, and Git import and publishing are there when you need them.
