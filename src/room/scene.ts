@@ -109,8 +109,11 @@ function shelf(p: Pix, x: number, y: number, w: number) {
   }
 }
 
-/** Wall, baseboard and plank floor across the whole canvas width. Planks run toward the viewer. */
-function room(p: Pix, floor: number, vx: number) {
+/**
+ * Wall, baseboard and plank floor across the whole canvas. Planks run toward the viewer; `depth` is the
+ * composition's floor depth, so a taller canvas (the zoom's margin) just carries the same floor on.
+ */
+function room(p: Pix, floor: number, vx: number, depth = p.h - floor) {
   p.rect(0, 0, p.w, floor, C.W);
   p.hline(0, 0, p.w, C.V);
   p.hline(0, floor - 4, p.w, C.V);
@@ -118,7 +121,6 @@ function room(p: Pix, floor: number, vx: number) {
   p.hline(0, floor - 1, p.w, C.P);
   p.rect(0, floor, p.w, p.h - floor, C.o);
   p.hline(0, floor, p.w, C.O);
-  const depth = p.h - floor;
   for (let y = floor + 1; y < p.h; y++) {
     const d = (y - floor) / depth;
     const spread = 9 + d * 7;
@@ -316,6 +318,12 @@ function drawView(p: Pix, gx: number, gy: number, gw: number, gh: number, st: Sc
 
 type Draw = (p: Pix, s: Spot, st: SceneState, on: number, since: number, x: number, y: number) => void;
 
+/**
+ * A two-part object's second anchor, moved by however much the first part was (the canvas offset `ox`
+ * on wide canvases, a pop-in hop, or a scratch buffer), so both parts always stay together.
+ */
+const second = (s: Spot, x: number, y: number): Pt | null => (s.at2 ? [s.at2[0] + x - s.at[0], s.at2[1] + y - s.at[1]] : null);
+
 const blink = (t: number, period: number) => Math.floor(t / period) % 2 === 0;
 
 const DRAW: Record<ObjectId, Draw> = {
@@ -353,7 +361,7 @@ const DRAW: Record<ObjectId, Draw> = {
   },
   monkeyclaw(p, s, st, on, since, x, y) {
     p.blit(O.TROPHY, x, y);
-    const [jx, jy] = s.at2 ?? [x + 20, y + 12];
+    const [jx, jy] = second(s, x, y) ?? [x + 20, y + 12];
     p.blit(O.JETSON, jx, jy);
     // A glint sweeps the cup: on hover, and once in a while on its own.
     const period = on ? 1300 : 7000;
@@ -402,7 +410,7 @@ const DRAW: Record<ObjectId, Draw> = {
     }
   },
   etch(p, s, st, on, since, x, y) {
-    const [bx, by] = s.at2 ?? [x, y + 24];
+    const [bx, by] = second(s, x, y) ?? [x, y + 24];
     p.blit(O.BOARD, bx, by);
     if (on) {
       // Signals run along the traces.
@@ -423,7 +431,7 @@ const DRAW: Record<ObjectId, Draw> = {
     if (on) for (let i = 0; i < 12; i++) p.px(lx + 2 + i, ly + 7, C.L);
   },
   dishwatch(p, s, st, on, since, x, y) {
-    const [rx, ry] = s.at2 ?? [x - 30, y + 20];
+    const [rx, ry] = second(s, x, y) ?? [x - 30, y + 20];
     p.blit(O.DISHRACK, rx, ry);
     p.blit(O.CAMERA, x, y);
     const lit = st.still ? true : on ? blink(since, 140) : blink(st.t, 1000);
@@ -679,7 +687,7 @@ function popTransform(o: { in: boolean; t0: number }, t: number, still: boolean)
 export function drawScene(p: Pix, L: Layout, st: SceneState) {
   const ox = Math.floor((p.w - L.w) / 2);
   p.d.fill(0);
-  room(p, L.floor, L.ezzy[0] + ox + 20);
+  room(p, L.floor, L.ezzy[0] + ox + 20, L.h - L.floor);
   L.furniture(p, ox, st);
   for (const id of ORDER) {
     const s = L.spots[id];
@@ -698,8 +706,7 @@ export function drawScene(p: Pix, L: Layout, st: SceneState) {
     // Draw into scratch, then squash around the base.
     const m = 16;
     const sp = scratchPix(bw + m * 2, bh + m * 2);
-    const sh: Spot = { ...s, at2: s.at2 && [s.at2[0] - bx + m, s.at2[1] - by + m] };
-    DRAW[id](sp, sh, st, on, since, s.at[0] - bx + m, s.at[1] - by + m);
+    DRAW[id](sp, s, st, on, since, s.at[0] - bx + m, s.at[1] - by + m);
     const spr: Sprite = { w: sp.w, h: sp.h, d: sp.d };
     p.blitScaled(spr, bx + ox - m, by - m + dy, sx, sy);
     if (dust > 0) {
@@ -720,8 +727,7 @@ export function drawScene(p: Pix, L: Layout, st: SceneState) {
 /* ------------------------------------------------------------------ light */
 
 /** Light mask: lamp pool at night and dusk, sun patch by day, true color for screens. */
-export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | null): Uint8Array {
-  const H = L.h;
+export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | null, H = L.h): Uint8Array {
   const ox = Math.floor((W - L.w) / 2);
   const m = new Uint8Array(W * H);
   const [wx, wy, ww, wh] = L.window;
@@ -874,11 +880,11 @@ const TALL: Layout = {
     argyph: { at: [3, 6], box: [3, 6, 40, 25], hit: [1, 4, 44, 30], tag: [12, 31], drop: 3 },
     coops: { at: [25, 38], box: [25, 38, 18, 14], hit: [23, 36, 22, 18], tag: [34, 52], drop: 3 },
     monkeyclaw: { at: [54, 29], at2: [74, 41], box: [54, 29, 33, 21], hit: [52, 24, 38, 28], tag: [63, 54], drop: 3, glow: true },
-    mathpilot: { at: [5, 54], box: [5, 54, 7, 15], hit: [3, 51, 11, 19], tag: [8, 69], drop: 3 },
+    mathpilot: { at: [5, 54], box: [5, 54, 7, 15], hit: [1, 51, 15, 19], tag: [8, 69], drop: 3 },
     dishwatch: { at: [26, 60], at2: [2, 82], box: [2, 60, 39, 37], hit: [0, 57, 44, 42], tag: [13, 100], drop: 0 },
     etch: { at: [45, 78], at2: [56, 95], box: [45, 78, 27, 24], hit: [44, 74, 28, 30], tag: [73, 105], drop: 3, lamp: true },
     kutta: { at: [73, 83], box: [73, 83, 47, 19], hit: [72, 78, 48, 26], tag: [104, 105], drop: 7 },
-    flowe: { at: [67, 125], box: [67, 125, 8, 13], hit: [66, 118, 10, 20], tag: [71, 143], drop: 3 },
+    flowe: { at: [67, 125], box: [67, 125, 8, 13], hit: [61, 118, 15, 20], tag: [71, 143], drop: 3 },
     caveira: { at: [76, 125], box: [76, 125, 16, 13], hit: [76, 116, 17, 22], tag: [83, 143], drop: 9 },
     downright: { at: [94, 127], box: [94, 127, 25, 11], hit: [93, 118, 27, 20], tag: [106, 143], drop: 3 },
   },

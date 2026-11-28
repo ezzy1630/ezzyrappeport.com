@@ -4,14 +4,16 @@
  *
  * Rendering: drawScene() writes palette indices into an art-resolution buffer, the light mask picks
  * a palette per pixel, and the frame is blitted to the visible canvas at an integer device scale with
- * smoothing off. `camera` is applied at that blit, so a later zoom into an object's `box` is one tween.
+ * smoothing off. Opening a project zooms from the object into its page: see zoom.ts.
  */
 import { Pix } from './gfx.ts';
 import { palette32, type Phase } from './palette.ts';
-import { drawScene, lightMask, LAYOUTS, type Layout, type ObjectId, type SceneState } from './scene.ts';
+import { drawScene, lightMask, staticState, LAYOUTS, type Layout, type ObjectId, type SceneState } from './scene.ts';
 import { pacificToday, phaseAt, weatherFromCode, type Weather } from './sky.ts';
 import type { LiveData, RoomProject } from './contract.ts';
 import { DEFAULT_LOOK, LOOKS, type Look } from './sprites/ezzy-heads.ts';
+import { spriteAnchor } from './sprites/index.ts';
+import { createZoom, LEFT_KEY } from './zoom.ts';
 
 export interface RoomConfig {
   projects: RoomProject[];
@@ -134,7 +136,16 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   let L: Layout = LAYOUTS.wide;
   let scale = 4;
   let W = L.w;
-  let pix = new Pix(W, L.h);
+  /**
+   * The art buffer runs past the visible canvas (MX columns each side, MY rows below) so the zoom's
+   * camera can push in without ever finding the edge of the room. Only the middle is blitted. The wide
+   * room travels further sideways (an object at its edge lands left of center), so it gets more.
+   */
+  let MX = 128;
+  const MY = 96;
+  let AW = W + MX * 2;
+  let AH = L.h + MY;
+  let pix = new Pix(AW, AH);
   let mask: Uint8Array = new Uint8Array(0);
   let pals: Uint32Array[] = [];
   let off: HTMLCanvasElement | null = null;
@@ -142,8 +153,6 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   let img: ImageData | null = null;
   let img32: Uint32Array | null = null;
   let dpr = 1;
-  /** Camera over the art buffer, in art pixels. Zooming into a spot's `box` later is a tween of this. */
-  const camera = { x: 0, y: 0, zoom: 1 };
 
   function measure() {
     const cs = getComputedStyle(root);
@@ -151,26 +160,30 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     const name = cs.getPropertyValue('--layout').trim() === 'tall' ? 'tall' : 'wide';
     const nextL = LAYOUTS[name];
     const sw = stage.clientWidth;
-    const nextW = name === 'tall' ? Math.max(nextL.w, Math.floor(sw / s)) : nextL.w;
+    // Phones: enough columns to cover the stage (a sliver over the edge is clipped), never a gap.
+    const nextW = name === 'tall' ? Math.max(nextL.w, Math.ceil(sw / s)) : nextL.w;
     const nextDpr = Math.max(1, Math.round(s * (window.devicePixelRatio || 1))) / s;
     if (nextL === L && s === scale && nextW === W && nextDpr === dpr && img) return;
     L = nextL;
     scale = s;
     W = nextW;
     dpr = nextDpr;
-    pix = new Pix(W, L.h);
+    MX = name === 'wide' ? 128 : 48;
+    AW = W + MX * 2;
+    AH = L.h + MY;
+    pix = new Pix(AW, AH);
     off = document.createElement('canvas');
-    off.width = W;
-    off.height = L.h;
+    off.width = AW;
+    off.height = AH;
     offCtx = off.getContext('2d');
-    img = offCtx!.createImageData(W, L.h);
+    img = offCtx!.createImageData(AW, AH);
     img32 = new Uint32Array(img.data.buffer);
     const k = Math.round(s * dpr);
     canvas.width = W * k;
     canvas.height = L.h * k;
     canvas.style.width = W * s + 'px';
     canvas.style.height = L.h * s + 'px';
-    const left = Math.round((sw - W * s) / 2);
+    const left = Math.floor((sw - W * s) / 2);
     canvas.style.left = left + 'px';
     const ox = Math.floor((W - L.w) / 2);
     core.style.left = left + ox * s + 'px';
@@ -179,7 +192,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   }
 
   function rebuild() {
-    mask = lightMask(L, W, st.phase, st);
+    mask = lightMask(L, AW, st.phase, st, AH);
     pals = [0, 1, 2, 3, 4].map((lv) => palette32(st.phase, lv));
     dirty = true;
   }
@@ -193,7 +206,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     ctx!.imageSmoothingEnabled = false;
     const k = canvas.width / W;
     ctx!.clearRect(0, 0, canvas.width, canvas.height);
-    ctx!.drawImage(off, camera.x, camera.y, W / camera.zoom, L.h / camera.zoom, 0, 0, W * k, L.h * k);
+    ctx!.drawImage(off, MX, 0, W, L.h, 0, 0, W * k, L.h * k);
     dirty = false;
   }
 
@@ -276,6 +289,9 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       dirty = true;
       if (st.still) frame();
     }
+    // A tap focuses the link before it selects it, so the card can already be up for this object:
+    // pin it now either way, or its Open button can't be tapped.
+    card.toggleAttribute('data-pinned', selected !== null && selected === st.active);
   }
 
   function showCard(id: ObjectId | null) {
@@ -295,12 +311,12 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     cardOpen.textContent = p.tier === 'also' ? 'See it' : 'Open';
     card.hidden = false;
     card.toggleAttribute('data-pinned', selected === id);
-    // Place it: phones pin it across the floor; desktop hangs it under the object.
+    // Place it: phones dock it on the floor (CSS); desktop hangs it under the object.
     const coreLeft = core.offsetLeft;
     const sw = stage.clientWidth;
     if (L.name === 'tall') {
       card.style.left = '';
-      card.style.top = L.cardY * scale + 'px';
+      card.style.top = '';
     } else {
       const cw = card.offsetWidth || 340;
       const cx = coreLeft + (spot.box[0] + spot.box[2] / 2) * scale;
@@ -311,6 +327,8 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
 
   function select(id: ObjectId) {
     selected = id;
+    root.setAttribute('data-touched', '');
+    prefetch(id);
     kick(id, 1);
     setActive();
   }
@@ -319,10 +337,126 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     setActive();
   }
 
+  /* ---------------------------------------------------------------- opening a project: the zoom */
+
+  const zoom = createZoom({
+    root,
+    canvas,
+    core,
+    art: () => off,
+    visible: () => [MX, 0, W, L.h] as const,
+    scale: () => scale,
+    ox: () => Math.floor((AW - L.w) / 2),
+    anchor: (id) => {
+      const spot = L.spots[id];
+      return spot ? spriteAnchor(id, spot) : null;
+    },
+    box: (id) => L.spots[id]?.box ?? null,
+    mask: objectMask,
+  });
+
+  /** The object's own pixels in the current layout (it alone, minus the empty room), as an alpha mask. */
+  const masks = new Map<string, HTMLCanvasElement>();
+  function objectMask(id: ObjectId): HTMLCanvasElement {
+    const key = `${L.name}:${AW}:${id}`;
+    const hit = masks.get(key);
+    if (hit) return hit;
+    const bare: Layout = { ...L, furniture: () => {} };
+    const a = new Pix(AW, AH), b = new Pix(AW, AH);
+    drawScene(a, bare, staticState('day', [id]));
+    drawScene(b, bare, staticState('day', []));
+    const c = document.createElement('canvas');
+    c.width = AW;
+    c.height = AH;
+    const g = c.getContext('2d')!;
+    const im = g.createImageData(AW, AH);
+    for (let i = 0; i < a.d.length; i++) if (a.d[i] !== b.d[i]) im.data[i * 4 + 3] = 255;
+    g.putImageData(im, 0, 0);
+    masks.set(key, c);
+    return c;
+  }
+
+  const warmed = new Set<string>();
+  function prefetch(id: ObjectId) {
+    const p = projects.get(id);
+    if (!p || p.tier === 'also' || warmed.has(p.href)) return;
+    warmed.add(p.href);
+    // Prerendered, the page is ready the moment the zoom lands (Chrome); elsewhere, at least fetched.
+    if (HTMLScriptElement.supports?.('speculationrules')) {
+      const rule = document.createElement('script');
+      rule.type = 'speculationrules';
+      rule.textContent = JSON.stringify({ prerender: [{ source: 'list', urls: [p.href], eagerness: 'immediate' }] });
+      document.head.append(rule);
+    } else {
+      const l = document.createElement('link');
+      l.rel = 'prefetch';
+      l.href = p.href;
+      document.head.append(l);
+    }
+  }
+
+  /** A click that opens a project: zoom into it, then go. Anything unusual is left to the browser. */
+  function open(e: MouseEvent, id: ObjectId) {
+    const p = projects.get(id);
+    if (!p || p.tier === 'also' || st.still || e.defaultPrevented) return;
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (zoom.busy) return;
+    // A mouse or a tap shouldn't leave focus behind (it would hold the card open on the way back).
+    if (e.detail > 0) (document.activeElement as HTMLElement | null)?.blur?.();
+    try {
+      zoom.into(id, p.slug, p.href);
+    } catch (err) {
+      console.error('[room] zoom', err);
+      zoom.teardown();
+      location.assign(p.href);
+    }
+  }
+
+  /** Back from a project page: zoom out of it into the room, if it's here and on screen. */
+  function revealed(vt: ViewTransition | null) {
+    let slug: string | null = null;
+    try {
+      const left = JSON.parse(sessionStorage.getItem(LEFT_KEY) ?? 'null');
+      sessionStorage.removeItem(LEFT_KEY);
+      if (left && typeof left.slug === 'string' && Date.now() - left.t < 8000) slug = left.slug;
+    } catch {}
+    if (!slug) return zoom.teardown();
+    selected = hovered = null;
+    setActive();
+    measure();
+    frame();
+    const p = [...projects.values()].find((q) => q.slug === slug && q.tier !== 'also');
+    try {
+      zoom.back(p ? (p.sprite as ObjectId) : null, slug, vt, st.still);
+    } catch (err) {
+      console.error('[room] zoom', err);
+      zoom.teardown();
+    }
+  }
+  addEventListener('pagereveal', (e) => revealed((e as Event & { viewTransition?: ViewTransition | null }).viewTransition ?? null));
+  addEventListener('pageshow', (e) => {
+    if (e.persisted && !('onpagereveal' in window)) revealed(null);
+  });
+  // This load was already revealed before the room mounted: too late to zoom out, so drop the note.
+  if (root.hasAttribute('data-revealed')) {
+    try {
+      sessionStorage.removeItem(LEFT_KEY);
+    } catch {}
+  }
+
+  cardOpen.addEventListener('click', (e) => {
+    if (selected) open(e, selected);
+  });
+
   links.forEach((a, id) => {
-    a.addEventListener('pointerdown', (e) => (lastPointer = e.pointerType));
+    a.addEventListener('pointerdown', (e) => {
+      lastPointer = e.pointerType;
+      if (e.pointerType === 'mouse') prefetch(id);
+    });
     a.addEventListener('pointerenter', (e) => {
       if (e.pointerType !== 'mouse') return;
+      prefetch(id);
       hovered = id;
       kick(id, e.movementX < 0 ? -1 : 1);
       setActive();
@@ -334,6 +468,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       setActive();
     });
     a.addEventListener('focus', () => {
+      prefetch(id);
       focused = id;
       setActive();
       wake();
@@ -343,12 +478,14 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       setActive();
     });
     a.addEventListener('click', (e) => {
-      // Touch: the first tap selects, the second opens.
-      if ((lastPointer === 'touch' || lastPointer === 'pen') && selected !== id) {
+      // Touch: the first tap selects, the second opens. (Enter from a keyboard, detail 0, always opens.)
+      if (e.detail > 0 && (lastPointer === 'touch' || lastPointer === 'pen') && selected !== id) {
         e.preventDefault();
         select(id);
         wake();
+        return;
       }
+      open(e, id);
     });
   });
 

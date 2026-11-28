@@ -11,6 +11,8 @@ import { getLiveData } from '../../data/live';
 import { getRoomProjects, projectHref, spriteOf, type Project } from '../../lib/projects';
 import { smart, joinNames, monthYear, displayUrl } from '../../lib/text';
 import { projectImage } from '../../og/cards';
+import { spriteFor } from '../../room/sprites/index';
+import { headerScale } from '../../room/header';
 
 export const getStaticPaths = (async () => {
   const work = await getRoomProjects();
@@ -38,6 +40,12 @@ const facts = d.facts.map((f) =>
     : f,
 );
 
+// The header sprite, at the size the room's zoom lands on (src/room/header.ts).
+const headSprite = spriteFor(spriteOf(project));
+const headVars = headSprite
+  ? `--sw:${headSprite.w};--sh:${headSprite.h};--hn:${headerScale(headSprite.w, headSprite.h, false)};--hw:${headerScale(headSprite.w, headSprite.h, true)}`
+  : undefined;
+
 const meta: { label: string; value: string }[] = [
   ...(d.role ? [{ label: 'Role', value: d.role }] : []),
   ...(d.credits.length ? [{ label: 'With', value: joinNames(d.credits) }] : []),
@@ -46,6 +54,58 @@ const meta: { label: string; value: string }[] = [
 ];
 ---
 <Base title={d.name} description={d.oneLiner} type="article" image={projectImage(project)}>
+  <Fragment slot="head">
+    <script is:inline>
+      // Hand-offs with the room on the home page (src/room/zoom.ts). Runs before first render.
+      (function () {
+        var d = document.documentElement;
+        var slug = location.pathname.split('/')[2];
+        var ss;
+        try { ss = sessionStorage; } catch (e) { return; }
+        // Arriving from the room's zoom: the sprite is already where the header is, so the page just
+        // fades in around it (through a view transition when there is one).
+        var arrived = function () {
+          var z = null;
+          try { z = JSON.parse(ss.getItem('room-zoom') || 'null'); ss.removeItem('room-zoom'); } catch (e) {}
+          if (!z || z.slug !== slug || Date.now() - z.t > 8000) return;
+          var arrive = function () {
+            d.classList.add('zoom-arrive');
+            setTimeout(function () { d.classList.remove('zoom-arrive'); }, 800);
+          };
+          if ('onpagereveal' in window) {
+            addEventListener('pagereveal', function (e) {
+              if (!e.viewTransition) return arrive();
+              d.classList.add('vt-zoom');
+              e.viewTransition.finished.then(function () { d.classList.remove('vt-zoom'); });
+            }, { once: true });
+          } else arrive();
+        };
+        // The room prerenders this page on intent: read the hand-off when it's actually shown.
+        if (document.prerendering) document.addEventListener('prerenderingchange', arrived, { once: true });
+        else arrived();
+        // Leaving: tell the room which object to zoom back out of.
+        var left = function () {
+          try { ss.setItem('room-left', JSON.stringify({ slug: slug, t: Date.now() })); } catch (e) {}
+        };
+        addEventListener('pageswap', left);
+        addEventListener('pagehide', left);
+        // "Back to the desk" goes back in history when the desk is the page we came from, so the
+        // room comes back as it was (scroll position included) and can zoom out of this object.
+        var timer = 0;
+        addEventListener('pagehide', function () { clearTimeout(timer); });
+        document.addEventListener('click', function (e) {
+          var a = e.target && e.target.closest && e.target.closest('a[href="/"]');
+          if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          var from;
+          try { from = new URL(document.referrer); } catch (err) { return; }
+          if (from.origin !== location.origin || from.pathname !== '/' || history.length < 2) return;
+          e.preventDefault();
+          history.back();
+          timer = setTimeout(function () { location.href = '/'; }, 600);
+        });
+      })();
+    </script>
+  </Fragment>
   <nav slot="before-main" class="page topbar" aria-label="Site">
     <a class="home-link" href="/">
       <PixelIcon name="arrow-left" />
@@ -55,8 +115,8 @@ const meta: { label: string; value: string }[] = [
 
   <article class="page project">
     <header class="head">
-      <span class="sprite" transition:name={`sprite-${project.id}`}>
-        <Sprite id={spriteOf(project)} scale={5} label={d.name} />
+      <span class="sprite" transition:name={`sprite-${project.id}`} style={headVars}>
+        <Sprite id={spriteOf(project)} scale={headSprite ? headerScale(headSprite.w, headSprite.h, true) : 5} label={d.name} />
       </span>
       <h1>{d.name}</h1>
       <p class="lede">{smart(d.oneLiner)}</p>
@@ -153,7 +213,26 @@ const meta: { label: string; value: string }[] = [
 
   /* Header: sprite, name, one-liner */
   .head { display: grid; justify-items: start; }
-  .sprite { display: block; width: 80px; height: 80px; color: var(--muted); margin-bottom: var(--s-5); }
+  /* The header sprite: whole-pixel scale, the exact rect the room's zoom lands on (src/room/header.ts). */
+  .sprite {
+    display: block;
+    width: calc(var(--sw) * var(--hn) * 1px);
+    height: calc(var(--sh) * var(--hn) * 1px);
+    margin-bottom: var(--s-5);
+    view-transition-class: sprite;
+  }
+  .sprite :global(svg) { width: 100%; height: 100%; max-width: none; }
+
+  /* Arriving from the room without a view transition: everything but the sprite fades in around it. */
+  :global(html.zoom-arrive) .topbar,
+  :global(html.zoom-arrive) .head > :not(.sprite),
+  :global(html.zoom-arrive) .project > :not(.head),
+  :global(html.zoom-arrive footer) {
+    animation: zoom-arrive 0.24s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+  }
+  @keyframes zoom-arrive {
+    from { opacity: 0; }
+  }
   h1 { font-size: var(--text-h1-project); letter-spacing: -0.02em; line-height: 1.08; }
   .lede {
     margin-top: var(--s-4);
@@ -251,6 +330,10 @@ const meta: { label: string; value: string }[] = [
 
   @media (min-width: 48rem) {
     .project { padding-top: var(--s-7); }
+    .sprite {
+      width: calc(var(--sw) * var(--hw) * 1px);
+      height: calc(var(--sh) * var(--hw) * 1px);
+    }
     .meta-row { grid-template-columns: 8rem 1fr; }
     .pager-link { padding: var(--s-5); }
   }

@@ -1,5 +1,5 @@
 import { Pix, type Sprite } from '../gfx.ts';
-import { drawScene, LAYOUTS, staticState, type ObjectId } from '../scene.ts';
+import { drawScene, LAYOUTS, staticState, type ObjectId, type Spot } from '../scene.ts';
 import { BUST } from './ezzy.ts';
 
 /** Every id the room can draw. Room-tier project files must use one of these as `sprite`. */
@@ -8,6 +8,17 @@ export const OBJECT_IDS: readonly ObjectId[] = [
 ];
 
 const cache = new Map<string, Sprite>();
+/** Extra rows above the box a sprite keeps (MonkeyClaw's trophy handles). */
+const PAD: Partial<Record<string, number>> = { monkeyclaw: 3 };
+
+/**
+ * Where spriteFor(id)'s top-left falls on `spot` in a room layout, so the standalone sprite lines up
+ * with the object as drawn there. Dish Watch's sprite is tucked, so it lines up on the rack instead.
+ */
+export function spriteAnchor(id: ObjectId, spot: Spot): readonly [number, number] {
+  if (id === 'dishwatch' && spot.at2) return [spot.at2[0], spot.at2[1] - 11];
+  return [spot.box[0], spot.box[1] - (PAD[id] ?? 0)];
+}
 
 /**
  * A standalone sprite for one object, cut from the wide room exactly as it's drawn there
@@ -21,10 +32,11 @@ export function spriteFor(id: string): Sprite | undefined {
   const base = LAYOUTS.wide;
   // Dish Watch's camera sits on a shelf well above its rack in the room; for a standalone sprite, tuck it in.
   const spots = id === 'dishwatch' ? { ...base.spots, dishwatch: { ...base.spots.dishwatch!, at: [32, 54] as const, box: [8, 54, 39, 26] as const } } : base.spots;
+  // (The tuck keeps the rack where it is, at2 [8, 65], so the sprite's top is 11 above the rack: see spriteAnchor.)
   const L = { ...base, spots };
   const spot = L.spots[id as ObjectId]!;
   const [bx, by, bw, bh] = spot.box;
-  const pad = id === 'monkeyclaw' ? 3 : 0;
+  const pad = PAD[id] ?? 0;
   const full = new Pix(L.w, L.h);
   const st = staticState('day', [id as ObjectId]);
   // Draw only this object over an empty room, then crop.

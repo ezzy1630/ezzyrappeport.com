@@ -65,6 +65,8 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
       (function () {
         var r = document.currentScript.closest('[data-room]');
         r.setAttribute('data-js', '');
+        // The room's zoom-out on the way back needs to know if this load was revealed before it mounted.
+        addEventListener('pagereveal', function () { r.setAttribute('data-revealed', ''); }, { once: true });
         try {
           var h = +new Date().toLocaleString('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' });
           if (h < 7 || h >= 17) r.setAttribute('data-dark', '');
@@ -107,11 +109,14 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
         }
       </ul>
     </div>
+    <p class="room-hint" aria-hidden="true">Tap anything in the room</p>
     <div class="room-card" data-card hidden>
-      <p class="room-card-name" data-card-name></p>
+      <div class="room-card-head">
+        <p class="room-card-name" data-card-name></p>
+        <a class="room-card-open" data-card-open href="#">Open</a>
+      </div>
       <p class="room-card-line" data-card-line></p>
       <p class="room-card-meta" data-card-meta hidden></p>
-      <a class="room-card-open" data-card-open href="#">Open</a>
     </div>
   </div>
 
@@ -380,8 +385,15 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
   }
   .room-card[data-pinned] { pointer-events: auto; }
   .room-card[hidden] { display: none; }
+  .room-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 4px;
+  }
   .room-card-name {
-    margin: 0 0 4px;
+    margin: 0;
     font-weight: 650;
     font-size: 17px;
     line-height: 1.2;
@@ -406,8 +418,10 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      flex: none;
       min-height: 44px;
-      margin-top: 10px;
+      min-width: 76px;
+      margin: -4px -4px -4px 0;
       padding: 0 18px;
       font-weight: 600;
       font-size: 16px;
@@ -418,13 +432,75 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
     }
   }
   @media (max-width: 639px) {
-    .room-card {
-      left: 12px !important;
-      right: 12px;
-      width: auto;
-      padding: 14px 16px 14px;
+    /* Phones: the card docks on the floor, inside the scene, in thumb reach. If the scene runs past
+       the bottom of the screen, it rides the screen's bottom edge instead (sticky, never past the scene). */
+    .room-stage {
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
     }
-    .room-card-line { font-size: 16px; }
+    .room-card {
+      position: sticky;
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+      width: auto;
+      margin: 0 12px 12px;
+      padding: 12px 14px 14px 16px;
+    }
+    .room-card-line { font-size: 16px; line-height: 1.42; }
+  }
+
+  /* The floor's resting note on phones: where the card will land, until the first tap. */
+  .room-hint { display: none; }
+  @media (max-width: 639px) {
+    .room[data-live]:not([data-touched]) .room-hint {
+      display: block;
+      position: absolute;
+      right: 16px;
+      bottom: 46px;
+      margin: 0;
+      padding: 5px 9px 5px;
+      font-size: 15px;
+      font-weight: 560;
+      line-height: 1.2;
+      color: var(--ink);
+      background: var(--tag);
+      border: 1px solid #d8cbb3;
+      border-radius: 2px;
+      box-shadow: 0 1px 0 #d8cbb3, 1px 2px 0 rgba(36, 33, 43, 0.12);
+      transform: rotate(-2.5deg);
+      pointer-events: none;
+    }
+  }
+
+  /* The zoom (zoom.ts): an overlay over the whole page, with the room's DOM layer carried above it. */
+  :global(.room-zoom) {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    pointer-events: auto;
+  }
+  :global(.room-zoom canvas) {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  :global(.room-zoom canvas.room-zoom-held) {
+    visibility: hidden;
+    view-transition-class: sprite;
+  }
+  .room[data-zooming] .room-core {
+    z-index: 1001;
+    pointer-events: none;
+  }
+  .room[data-zooming] .room-card,
+  .room[data-zooming] .room-hint {
+    z-index: 1001;
+    opacity: 0;
+    transition: opacity 0.12s ease-out;
   }
   @keyframes room-card-in {
     from { opacity: 0; transform: translateY(6px); }
@@ -441,7 +517,9 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
     font-size: 14px;
     color: var(--muted);
   }
-  .room[data-live] .room-time { display: block; }
+  /* With JS on, its space is held from the first paint (data-js is set before it), so mounting never shifts the page. */
+  .room[data-js] .room-time { display: block; visibility: hidden; }
+  .room[data-live] .room-time { visibility: visible; }
   @media (max-width: 639px) {
     .room-time { width: auto; padding: 0 16px; }
   }
@@ -458,7 +536,7 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
   }
   .room-time-track {
     position: relative;
-    height: 36px;
+    height: 44px;
   }
   .room-time-ticks {
     position: absolute;
