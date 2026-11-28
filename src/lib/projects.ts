@@ -31,3 +31,19 @@ export function toRoomProject(p: Project): RoomProject {
     oneLiner: p.data.oneLiner,
   };
 }
+
+/** Also-tier projects the room draws as small props. Each must match a prop id in src/room/scene.ts. */
+const ROOM_PROPS = new Set(['flowe', 'coops', 'mathpilot']);
+
+export function toRoomProp(p: Project): RoomProject | undefined {
+  if (!ROOM_PROPS.has(p.id)) return undefined;
+  return {
+    slug: p.id,
+    name: p.data.name,
+    sprite: p.id,
+    since: p.data.since.toISOString().slice(0, 10),
+    href: '/#also',
+    oneLiner: p.data.oneLiner,
+    tier: 'also',
+  };
+}

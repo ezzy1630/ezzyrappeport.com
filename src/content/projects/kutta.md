@@ -10,6 +10,7 @@ status: "In active development."
 stack: ["C++20", "CUDA", "Metal", "Qt 6"]
 links:
   - { label: "GitHub", href: "https://github.com/ezzy1630/Kutta" }
+icon: "../../assets/projects/kutta/icon.png"
 images:
   - src: "../../assets/projects/kutta/fsae-run.png"
     alt: "Kutta workbench showing pressure-coefficient contours on a Formula Student car after 1,600 iterations"

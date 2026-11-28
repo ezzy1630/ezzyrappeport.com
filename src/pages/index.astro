@@ -5,13 +5,16 @@ import Sprite from '../components/room/Sprite.astro';
 import PixelIcon from '../components/PixelIcon.astro';
 import { site } from '../data/site';
 import { getLiveData } from '../data/live';
-import { getRoomProjects, getAlsoProjects, toRoomProject, projectHref, spriteOf } from '../lib/projects';
+import { getRoomProjects, getAlsoProjects, toRoomProject, toRoomProp, projectHref, spriteOf } from '../lib/projects';
 import { smart } from '../lib/text';
 
 const work = await getRoomProjects();
 const also = await getAlsoProjects();
 const live = await getLiveData();
-const roomProjects = work.map(toRoomProject);
+const roomProjects = [
+  ...work.map(toRoomProject),
+  ...also.map(toRoomProp).filter((p) => p !== undefined),
+];
 ---
 <Base description={site.intro}>
   <header slot="before-main" class="room-slot">
