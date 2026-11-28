@@ -3,6 +3,7 @@ name: "Argyph"
 oneLiner: "One local Rust binary that gives coding agents fast search, symbols and semantic lookup over any codebase."
 tier: also
 order: 5.5
+stage: shipped
 since: 2026-05-10
 sprite: argyph
 role: "Solo"

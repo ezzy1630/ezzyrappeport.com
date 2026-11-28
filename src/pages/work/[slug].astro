@@ -6,6 +6,7 @@ import Sprite from '../../components/room/Sprite.astro';
 import PixelIcon from '../../components/PixelIcon.astro';
 import ProjectFigure from '../../components/ProjectFigure.astro';
 import Placeholder from '../../components/Placeholder.astro';
+import StageTag from '../../components/StageTag.astro';
 import { site } from '../../data/site';
 import { getLiveData } from '../../data/live';
 import { getRoomProjects, projectHref, spriteOf, type Project } from '../../lib/projects';
@@ -58,7 +59,10 @@ const meta: { label: string; value: string }[] = [
       <span class="sprite" transition:name={`sprite-${project.id}`}>
         <Sprite id={spriteOf(project)} scale={5} label={d.name} />
       </span>
-      <h1>{d.name}</h1>
+      <div class="title-line">
+        <h1>{d.name}</h1>
+        {d.stage && <StageTag stage={d.stage} class="head-tag" />}
+      </div>
       <p class="lede">{smart(d.oneLiner)}</p>
     </header>
 
@@ -154,6 +158,7 @@ const meta: { label: string; value: string }[] = [
   /* Header: sprite, name, one-liner */
   .head { display: grid; justify-items: start; }
   .sprite { display: block; width: 80px; height: 80px; color: var(--muted); margin-bottom: var(--s-5); }
+  .title-line { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s-4); row-gap: var(--s-2); }
   h1 { font-size: var(--text-h1-project); letter-spacing: -0.02em; line-height: 1.08; }
   .lede {
     margin-top: var(--s-4);

@@ -3,6 +3,7 @@ name: "MonkeyClaw"
 oneLiner: "Winner of the NVIDIA × ASUS Hackathon. MonkeyClaw is an autonomous security agent that attacks AI systems, fixes what it breaks, and proves the fix works."
 tier: room
 order: 3
+stage: first-place
 since: 2026-05-14
 sprite: monkeyclaw
 role: "Team project"

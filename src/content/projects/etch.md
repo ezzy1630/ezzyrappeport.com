@@ -3,6 +3,7 @@ name: "Etch"
 oneLiner: "AI agents that design computer chips. Under the hood: evolutionary search over designs, SMT-solver proofs that hunt for counterexamples, real sky130 synthesis and electromigration physics, all ranked correctness first."
 tier: room
 order: 7
+stage: prototype
 since: 2026-06-05
 sprite: etch
 role: "Team project"

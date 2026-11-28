@@ -1,0 +1,184 @@
+---
+/**
+ * The intro's contact: email first, X DMs beside it. Wording is Ezzy's ("Email me", "or DM on X").
+ * Three designs while Ezzy picks one; the others go once he does.
+ *   a  Signature: the address set as the line's main type, with a copy button.
+ *   b  Paper slip: the address on a small paper card, like the room's tags.
+ *   c  Inline: the original sentence, refined, with a copy button.
+ */
+import PixelIcon from './PixelIcon.astro';
+import CopyEmail from './CopyEmail.astro';
+import { site } from '../data/site';
+
+export type ContactVariant = 'a' | 'b' | 'c';
+interface Props { variant: ContactVariant }
+const { variant } = Astro.props;
+const { email, emailLabel, x } = site.contact;
+const mailto = `mailto:${email}`;
+---
+{variant === 'a' && (
+  <div class="contact ca">
+    <p class="ca-label">{emailLabel}</p>
+    <div class="ca-line">
+      <a class="ca-addr" href={mailto}>{email}</a>
+      <CopyEmail email={email} text />
+    </div>
+    <a class="dm" href={x.href}>{x.label}<PixelIcon name="arrow-out" /></a>
+  </div>
+)}
+
+{variant === 'b' && (
+  <div class="contact cb">
+    <div class="cb-slip">
+      <a class="cb-main" href={mailto}>
+        <PixelIcon name="mail" class="cb-mail" />
+        <span class="cb-text">
+          <span class="cb-label">{emailLabel}</span>
+          <span class="cb-addr">{email}</span>
+        </span>
+      </a>
+      <span class="cb-stub"><CopyEmail email={email} text /></span>
+    </div>
+    <a class="dm" href={x.href}>{x.label}<PixelIcon name="arrow-out" /></a>
+  </div>
+)}
+
+{variant === 'c' && (
+  <div class="contact cc">
+    <span class="cc-mail">
+      <a class="cc-link" href={mailto}>
+        <span class="cc-label">{emailLabel}</span>
+        <PixelIcon name="arrow-right" />
+        <span class="cc-addr">{email}</span>
+      </a>
+      <CopyEmail email={email} text />
+    </span>
+    <span class="cc-sep" aria-hidden="true">·</span>
+    <a class="dm" href={x.href}>{x.label}</a>
+  </div>
+)}
+
+<style>
+  .contact { margin-top: var(--s-6); }
+
+  /* The secondary option, shared: quiet, but a real link with a full tap target. */
+  .dm {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--tap);
+    color: var(--muted);
+    text-decoration-color: color-mix(in srgb, var(--muted) 35%, transparent);
+  }
+  .dm:hover { color: var(--link); text-decoration-color: currentColor; }
+  .dm :global(.pixel-icon) { opacity: 0.7; }
+
+  /* a: Signature */
+  .ca-label {
+    font-size: var(--text-sm);
+    font-weight: 620;
+    color: var(--muted);
+    line-height: 1.2;
+    margin-bottom: 2px;
+  }
+  .ca-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 2px;
+    margin-left: -2px;
+  }
+  .ca-addr {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    padding-left: 2px;
+    font-size: var(--text-lede);
+    font-weight: 560;
+    letter-spacing: -0.005em;
+    color: var(--ink);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.24em;
+    text-decoration-color: #D8CFC1;
+  }
+  .ca-addr:focus-visible { outline-offset: 1px; }
+  .ca-addr:hover { color: var(--link-deep); text-decoration-color: currentColor; }
+  .ca .dm { font-size: var(--text-sm); margin-top: -4px; }
+
+  /* b: Paper slip */
+  .cb-slip {
+    display: flex;
+    align-items: stretch;
+    width: fit-content;
+    max-width: 100%;
+    background: #FFFDF8;
+    border: 1px solid #CFC5B5;
+    border-radius: 2px;
+    box-shadow: 2px 2px 0 #E4DDD1;
+  }
+  .cb-main {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    padding: 10px 16px 10px 14px;
+    color: var(--ink);
+    text-decoration: none;
+    border-radius: 3px 0 0 3px;
+  }
+  .cb-main :global(.cb-mail) { color: var(--muted); }
+  .cb-text { display: grid; min-width: 0; line-height: 1.3; }
+  .cb-label { font-size: var(--text-sm); font-weight: 620; color: var(--muted); }
+  .cb-addr {
+    font-weight: 560;
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.22em;
+    text-decoration-color: #D8CFC1;
+    overflow-wrap: anywhere;
+  }
+  .cb-main:hover .cb-addr { color: var(--link-deep); text-decoration-color: currentColor; }
+  .cb-main:hover :global(.cb-mail) { color: var(--link); }
+  .cb-main:focus-visible { outline-offset: -2px; }
+  /* A ticket stub: the copy button sits past a perforation. */
+  .cb-stub {
+    display: flex;
+    align-items: center;
+    padding-inline: 4px;
+    background-image: linear-gradient(#CFC5B5 50%, transparent 0);
+    background-size: 1px 6px;
+    background-repeat: repeat-y;
+    background-position: left top;
+  }
+  .cb .dm { margin-top: var(--s-1); font-size: var(--text-sm); }
+
+  /* c: Inline */
+  .cc { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s-3); }
+  .cc-mail { display: inline-flex; align-items: center; flex-wrap: wrap; }
+  .cc-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    min-height: var(--tap);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .cc-label { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent); }
+  .cc-addr {
+    font-weight: 450;
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: #D8CFC1;
+  }
+  .cc-link:hover .cc-addr, .cc-link:hover .cc-label { color: var(--link-deep); text-decoration-color: currentColor; }
+  .cc-link :global(.pixel-icon) { transition: transform 160ms ease; }
+  .cc-link:hover :global(.pixel-icon) { transform: translateX(3px); }
+  .cc-sep { color: var(--muted); }
+  @media (max-width: 520px) {
+    /* Keep the copy button on the address's line: glyph only. */
+    .cc :global(.copy-word) { display: none; }
+    .cc-sep { display: none; }
+    .cc .dm { flex-basis: 100%; margin-top: -6px; }
+  }
+</style>
