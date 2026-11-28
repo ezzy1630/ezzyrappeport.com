@@ -1,4 +1,4 @@
-/** The home page as Markdown, served for `Accept: text/markdown` (see vercel.json). */
+/** The home page as Markdown, linked from the page as rel=alternate. */
 import type { APIRoute } from 'astro';
 import { markdownHeaders, siteMarkdown } from '../lib/agent-text';
 

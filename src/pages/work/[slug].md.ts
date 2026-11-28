@@ -1,4 +1,4 @@
-/** Each project page as Markdown, served for `Accept: text/markdown` (see vercel.json). */
+/** Each project page as Markdown, linked from the page as rel=alternate. */
 import type { APIRoute, GetStaticPaths } from 'astro';
 import { getRoomProjects, type Project } from '../../lib/projects';
 import { markdownHeaders, projectMarkdown } from '../../lib/agent-text';

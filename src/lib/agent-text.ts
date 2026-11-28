@@ -1,6 +1,6 @@
 /**
- * Plain Markdown versions of the site for AI agents: /llms.txt, and the pages served when a
- * request asks for `Accept: text/markdown` (vercel.json rewrites / and /work/<slug>/ to these).
+ * Plain Markdown versions of the site for AI agents: /llms.txt, /index.md and /work/<slug>.md.
+ * Each HTML page links to its twin with <link rel="alternate" type="text/markdown">.
  * Built from the same approved strings the pages use, so they can't drift from them.
  */
 import { site } from '../data/site';
