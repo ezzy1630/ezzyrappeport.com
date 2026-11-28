@@ -77,6 +77,13 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
       <img class="room-poster room-poster--wide" src={posterWide} width={wide.w} height={wide.h} alt={alt} decoding="async" />
       <img class="room-poster room-poster--tall" src={posterTall} width={tall.w} height={tall.h} alt={alt} decoding="async" />
       <div
+        class="room-ezzy room-window"
+        data-window
+        aria-hidden="true"
+        style={`--wx:${wide.window[0]};--wy:${wide.window[1]};--ww:${wide.window[2]};--wh:${wide.window[3]};--tx:${tall.window[0]};--ty:${tall.window[1]};--tw:${tall.window[2]};--th:${tall.window[3]}`}
+      >
+      </div>
+      <div
         class="room-ezzy"
         data-ezzy
         aria-hidden="true"

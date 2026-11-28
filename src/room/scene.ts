@@ -81,7 +81,12 @@ export interface SceneState {
   still: boolean;
   /** Ezzy has gone home (the 404): an empty chair, the lamp left on, the screen idling. */
   away?: boolean;
+  /** When a gull set off across the window (the hidden one: click the glass). */
+  gull?: number;
 }
+
+/** How long the gull takes to cross the window, in ms. */
+export const GULL_MS = 2600;
 
 export function staticState(phase: Phase = 'day', ids: ObjectId[] = []): SceneState {
   return {
@@ -195,6 +200,23 @@ function drawWindow(p: Pix, x: number, y: number, w: number, h: number, st: Scen
   p.rect(x - 2, y + h + 1, w + 4, 2, C.P);
 }
 
+const GULL_FLAP = ['x...x', '.x.x.', '..x..'];
+const GULL_GLIDE = ['.x.x.', 'x.x.x'];
+function drawGull(p: Pix, gx: number, gy: number, gw: number, hz: number, e: number, night: boolean) {
+  if (e < 0 || e >= GULL_MS) return;
+  const f = e / GULL_MS;
+  const x = Math.round(gx + gw + 2 - f * (gw + 9));
+  const y = Math.round(gy + 6 + f * 4 + Math.sin(e / 380) * 1.5);
+  const rows = e % 1300 < 700 && Math.floor(e / 170) % 2 === 0 ? GULL_FLAP : GULL_GLIDE;
+  const c = night ? C.P : C.K;
+  rows.forEach((row, j) => {
+    for (let i = 0; i < row.length; i++) {
+      const px = x + i, py = y + j;
+      if (row[i] === 'x' && px >= gx && px < gx + gw && py >= gy && py < hz - 1) p.px(px, py, c);
+    }
+  });
+}
+
 function drawView(p: Pix, gx: number, gy: number, gw: number, gh: number, st: SceneState) {
   const { phase, weather, t } = st;
   const hz = gy + Math.round(gh * 0.56);
@@ -249,6 +271,8 @@ function drawView(p: Pix, gx: number, gy: number, gw: number, gh: number, st: Sc
       for (let j = 2; j < 7; j++) if (cx + j >= gx && cx + j < gx + gw) p.px(cx + j, cy, col);
     }
   }
+  // A gull, if someone tapped the glass: right to left, flapping, then gliding.
+  if (st.gull !== undefined && !st.still) drawGull(p, gx, gy, gw, hz, st.t - st.gull, night);
   // Sea.
   const sea = night ? C.D : dusk && !grey ? C.B : C.B;
   p.rect(gx, hz, gw, gh - (hz - gy), sea);

@@ -8,7 +8,7 @@
  */
 import { Pix } from './gfx.ts';
 import { palette32, type Phase } from './palette.ts';
-import { drawScene, lightMask, staticState, LAYOUTS, type Layout, type ObjectId, type SceneState } from './scene.ts';
+import { drawScene, lightMask, staticState, GULL_MS, LAYOUTS, type Layout, type ObjectId, type SceneState } from './scene.ts';
 import { pacificToday, phaseAt, weatherFromCode, type Weather } from './sky.ts';
 import type { LiveData, RoomProject } from './contract.ts';
 import { DEFAULT_LOOK, LOOKS, type Look } from './sprites/ezzy-heads.ts';
@@ -550,6 +550,13 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   });
   ezzyHit.addEventListener('click', () => (wave(), wake()));
 
+  // The hidden one: click or tap the window glass and a gull crosses it. No tag, no focus, no hint.
+  root.querySelector<HTMLElement>('[data-window]')?.addEventListener('click', () => {
+    if (st.still || (st.gull !== undefined && st.t - st.gull < GULL_MS)) return;
+    st.gull = st.t;
+    wake();
+  });
+
   function behave(dt: number) {
     if (st.ezzy !== 'type' && st.t > ezzyUntil) {
       st.ezzy = 'type';
@@ -620,7 +627,10 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     behave(dt);
     if (springing) springs(dt);
     // Pixel animation runs at a low, steady rate; faster while something is popping or reacting.
-    const busy = st.active !== null || [...st.objects.values()].some((o) => st.t - o.t0 < 900);
+    const busy =
+      st.active !== null ||
+      (st.gull !== undefined && st.t - st.gull < GULL_MS) ||
+      [...st.objects.values()].some((o) => st.t - o.t0 < 900);
     acc += dt;
     if (acc >= (busy ? 33 : 83) || dirty) {
       acc = 0;
