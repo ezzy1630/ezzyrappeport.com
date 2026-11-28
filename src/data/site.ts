@@ -1,5 +1,5 @@
 /**
- * Identity and links. Every string here was chosen by Ezzy (Fri 27 Nov 2026).
+ * Identity and links. Every string here was chosen by Ezzy (Fri 27 Nov 2026; email changed to me@ezzyrappeport.com on Sat 28 Nov).
  * Don't reword without asking him.
  */
 export const site = {
@@ -17,7 +17,7 @@ export const site = {
   /** Main contact is X DMs. Email is shown quietly in the footer as plain text, not a button. */
   contact: {
     primary: { label: 'DMs are open on X', href: 'https://x.com/ezzy1630' },
-    email: 'ezzyrappeport@gmail.com',
+    email: 'me@ezzyrappeport.com',
   },
   links: [
     { label: 'X', href: 'https://x.com/ezzy1630' },
