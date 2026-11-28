@@ -24,7 +24,9 @@ const projects: RoomProject[] = entries
   }));
 
 // Real data only. The pages lane fills getLiveData(); until then the lab asks GitHub directly.
-let live: LiveData = await getLiveData();
+// Cached per server process: the dev server reruns this on every load, and GitHub rate-limits anonymous calls.
+const g = globalThis as { __roomLabLive?: LiveData };
+let live: LiveData = { ...(g.__roomLabLive ?? {}), ...(await getLiveData()) };
 async function gh(path: string) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), 5000);
@@ -49,6 +51,7 @@ if (!live.latestCommit) {
   const c = push ? await gh(`/repos/${push.repo.name}/commits/${push.payload.head}`) : null;
   if (c?.commit?.message) live = { ...live, latestCommit: { repo: push.repo.name, message: c.commit.message, date: c.commit.author?.date ?? push.created_at, url: c.html_url } };
 }
+g.__roomLabLive = live;
 const ids = ['ezzy', ...projects.map((p) => p.sprite)];
 ---
 

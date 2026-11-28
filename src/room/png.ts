@@ -1,4 +1,5 @@
 // Build-time only (runs in Astro frontmatter on Node). Encodes an indexed image as a PNG with a palette.
+// @ts-ignore -- Node's types aren't installed in this repo; this module only runs at build time.
 import { deflateSync } from 'node:zlib';
 
 const CRC = new Uint32Array(256).map((_, n) => {

@@ -131,7 +131,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   let scale = 4;
   let W = L.w;
   let pix = new Pix(W, L.h);
-  let mask = new Uint8Array(0);
+  let mask: Uint8Array = new Uint8Array(0);
   let pals: Uint32Array[] = [];
   let off: HTMLCanvasElement | null = null;
   let offCtx: CanvasRenderingContext2D | null = null;

@@ -225,18 +225,18 @@ export const CORKBOARD = grid([
 /** FlowE: a phone on a little stand, screen lit with a white swirl on black. 9×14. */
 export const PHONE = grid([
   '.kkkkkk',
-  'kKkkkkKk',
-  'kKkpkkKk',
-  'kKpkpkKk',
-  'kKkpkpKk',
-  'kKkkpkKk',
-  'kKkkkkKk',
-  'kKkkkkKk',
-  'kKKKKKKk',
-  '.kkkkkkk',
-  '..kmmmk',
-  '.kmmmmmk',
-  '.kkkkkkk',
+  'kmkkkkmk',
+  'kmDDDDmk',
+  'kmDpDDmk',
+  'kmpDpDmk',
+  'kmDpDpmk',
+  'kmDDpDmk',
+  'kmDDDDmk',
+  'kmmmmmmk',
+  '.kkkkkk',
+  '..kmmk',
+  '.kmmmmk',
+  '.kkkkkk',
 ]);
 
 /** CoOps: a small framed pixel map of a little company town. 18×14. */

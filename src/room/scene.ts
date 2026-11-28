@@ -223,12 +223,9 @@ function drawView(p: Pix, gx: number, gy: number, gw: number, gh: number, st: Sc
       p.rect(sx - 2, hz - 3, 6, 3, C.L);
       p.hline(sx - 1, hz - 4, 4, C.L);
     } else if (phase === 'morning') {
-      p.rect(gx + gw - 16, gy + 5, 4, 3, C.p);
-    } else {
-      const sx = gx + gw - 14;
-      p.rect(sx, gy + 3, 4, 4, C.p);
-      p.hline(sx + 1, gy + 2, 2, C.p);
-      p.hline(sx + 1, gy + 7, 2, C.p);
+      const sx = gx + gw - 16, sy = hz - 7;
+      p.rect(sx, sy, 4, 4, C.L);
+      p.hline(sx + 1, sy - 1, 2, C.L);
     }
   }
   // Clouds drift slowly.
@@ -461,10 +458,15 @@ const DRAW: Record<ObjectId, Draw> = {
     }
   },
   flowe(p, s, st, on, since, x, y) {
+    // It buzzes and wakes: FlowE's white swirl on black.
     const jit = on && !st.still && since < 420 ? (Math.floor(since / 50) % 2 ? 1 : -1) : 0;
     p.blit(O.PHONE, x + jit, y);
-    if (!on) for (let j = 2; j < 8; j++) for (let i = 2; i < 6; i++) if (p.get(x + i, y + j) === C.p) p.px(x + i, y + j, C.K);
-    if (on) for (let j = 2; j < 8; j++) for (let i = 2; i < 6; i++) if (p.get(x + i + jit, y + j) === C.p) p.px(x + i + jit, y + j, C.L);
+    if (on)
+      for (let j = 2; j < 8; j++)
+        for (let i = 2; i < 6; i++) {
+          const v = p.get(x + i + jit, y + j);
+          p.px(x + i + jit, y + j, v === C.p ? C.L : k);
+        }
   },
   coops(p, s, st, on, since, x, y) {
     p.blit(O.MAP, x, y);
@@ -488,20 +490,22 @@ const ORDER: ObjectId[] = ['argyph', 'coops', 'mathpilot', 'dishwatch', 'monkeyc
 /* ------------------------------------------------------------------ Ezzy */
 
 function drawEzzy(p: Pix, L: Layout, st: SceneState, ox: number) {
+  // (x, y) is the top of his shoulders; the seat is 13 rows lower.
   const [x0, y0] = L.ezzy;
   const x = x0 + ox, y = y0;
-  p.blit(E.CHAIR, x - 4, y);
+  p.blit(E.CHAIR, x - 4, y + 3);
   p.blit(E.BODY, x, y);
   const t = st.t;
   if (st.ezzy === 'wave') {
-    const f = st.still ? 0 : Math.floor(t / 180) % 2;
-    p.blit(E.ARM_WAVE[f], x + 5, y - 13);
-    p.blit(E.HEAD_SMILE, x - 1, y - 16);
+    const f = st.still ? 0 : Math.floor(t / 220) % 2;
+    p.blit(E.HEAD_SMILE, x - 2, y - 17);
+    p.blit(E.ARM_WAVE[f], x + 9, y - 14);
     return;
   }
   const f = st.typing && !st.still ? Math.floor(t / 130) % 2 : 0;
-  p.blit(E.ARM_TYPE[f], x + 5, y + 1);
-  p.blit(st.ezzy === 'glance' ? E.HEAD_FRONT : E.HEAD_SIDE, x - 1, y - 16);
+  p.blit(E.ARM_TYPE[f], x + 5, y + 2);
+  if (st.ezzy === 'glance') p.blit(E.HEAD_FRONT, x - 2, y - 17);
+  else p.blit(E.HEAD_SIDE, x - 3, y - 17);
 }
 
 /* ------------------------------------------------------------------ Mac screen */
@@ -740,7 +744,8 @@ export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | n
       const depth = y - L.floor;
       const x0 = wx + ox - 26 - depth * 0.7;
       const x1 = wx + ox + ww - 30 - depth * 0.7;
-      for (let x = Math.max(0, Math.round(x0)); x < Math.min(W, Math.round(x1)); x++) m[y * W + x] = 3;
+      const mid = Math.round((x0 + x1) / 2);
+      for (let x = Math.max(0, Math.round(x0)); x < Math.min(W, Math.round(x1)); x++) if (Math.abs(x - mid) > 1) m[y * W + x] = 3;
     }
   }
   // The Mac screen lights itself, and a little of the desk in front of it at night.
@@ -767,7 +772,7 @@ export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | n
       for (let y = by - 2; y < by + bh; y++)
         for (let x = bx + ox - 1; x < bx + ox + bw + 1; x++) {
           const i = y * W + x;
-          if (x >= 0 && x < W && y >= 0 && m[i] < 1) m[i] = 1;
+          if (x >= 0 && x < W && y >= 0 && m[i] < 2) m[i] = 2;
         }
     }
   }
@@ -788,7 +793,7 @@ const WIDE: Layout = {
   floor: 104,
   deskY: 86,
   desk: [58, 206],
-  ezzy: [95, 78],
+  ezzy: [95, 75],
   imac: [118, 54],
   keyboard: [112, 82],
   lamp: [136, 27],
@@ -842,7 +847,7 @@ const WIDE: Layout = {
     outlineRect(p, cx + 25, 94, 20, 15, C.o);
     p.rect(cx + 20, 100, 1, 3, C.k);
     p.rect(cx + 27, 100, 1, 3, C.k);
-    rug(p, 101 + ox, 114, 134, 22);
+    rug(p, 101 + ox, 106, 130, 22);
   },
 };
 
@@ -853,7 +858,7 @@ const TALL: Layout = {
   floor: 156,
   deskY: 138,
   desk: [-6, 126],
-  ezzy: [7, 130],
+  ezzy: [7, 127],
   imac: [30, 106],
   keyboard: [24, 134],
   lamp: [63, 88],
@@ -863,8 +868,8 @@ const TALL: Layout = {
     argyph: { at: [3, 6], box: [3, 6, 40, 25], hit: [1, 4, 44, 30], tag: [12, 31], drop: 3 },
     coops: { at: [25, 38], box: [25, 38, 18, 14], hit: [23, 36, 22, 18], tag: [34, 52], drop: 3 },
     monkeyclaw: { at: [54, 29], at2: [74, 41], box: [54, 29, 33, 21], hit: [52, 24, 38, 28], tag: [63, 54], drop: 3, glow: true },
-    mathpilot: { at: [5, 57], box: [5, 57, 7, 15], hit: [3, 54, 11, 19], tag: [8, 72], drop: 3 },
-    dishwatch: { at: [26, 63], at2: [2, 85], box: [2, 63, 39, 37], hit: [0, 60, 44, 42], tag: [14, 103], drop: 2 },
+    mathpilot: { at: [5, 54], box: [5, 54, 7, 15], hit: [3, 51, 11, 19], tag: [8, 69], drop: 3 },
+    dishwatch: { at: [26, 60], at2: [2, 82], box: [2, 60, 39, 37], hit: [0, 57, 44, 42], tag: [13, 100], drop: 2 },
     etch: { at: [45, 78], at2: [56, 95], box: [45, 78, 27, 24], hit: [44, 74, 28, 30], tag: [73, 105], drop: 3, lamp: true },
     kutta: { at: [73, 83], box: [73, 83, 47, 19], hit: [72, 78, 48, 26], tag: [104, 105], drop: 7 },
     flowe: { at: [67, 125], box: [67, 125, 8, 13], hit: [66, 118, 10, 20], tag: [71, 143], drop: 3 },
@@ -876,13 +881,13 @@ const TALL: Layout = {
     drawWindow(p, wx + ox, wy, ww, wh, st);
     p.blit(F.SUCCULENT, wx + ox + ww - 12, wy + wh - 7);
     // Left wall shelves: books and the camera up top, the dish rack below.
-    shelf(p, ox + 1, 72, 42);
-    p.blit(F.PLANT, ox + 13, 60);
-    shelf(p, ox + 0, 100, 42);
+    shelf(p, ox + 1, 69, 42);
+    p.blit(F.PLANT, ox + 13, 57);
+    shelf(p, ox + 0, 97, 42);
     // The workbench shelf for the board and the tunnel.
     shelf(p, ox + 43, 102, 78);
     desk(p, TALL.desk[0] + ox, TALL.desk[1] + ox, TALL.deskY, TALL.floor);
-    rug(p, 28 + ox, 170, 198, 24);
+    rug(p, 26 + ox, 159, 192, 22);
   },
 };
 

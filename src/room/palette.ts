@@ -19,7 +19,7 @@ const BASE: readonly string[] = [
   '#ebb97c', // q wood light
   '#c7864f', // o wood
   '#985c35', // O wood dark
-  '#653a27', // n wood deep
+  '#57311f', // n wood deep / hair shadow / frame shade
   '#fdf8ee', // p paper
   '#d8cbb3', // P paper shade
   '#b2b3bb', // m metal light
@@ -33,8 +33,8 @@ const BASE: readonly string[] = [
   '#b97a26', // Y gold dark
   '#f2c7a6', // f skin
   '#d49377', // F skin shade
-  '#6a4128', // h hair
-  '#a56f3f', // H hair highlight
+  '#7d4e2e', // h hair
+  '#b27b45', // H hair highlight
   '#fff3cf', // L glow (emissive)
   '#8fe0ff', // E screen glow (emissive)
   '#ff4b36', // X LED (emissive)
@@ -64,7 +64,7 @@ const GRADES: Record<Phase, readonly [Grade, Grade, Grade, Grade]> = {
     [1.04, 1.0, 0.9, 12, 8, 0],
   ],
   dusk: [
-    [0.78, 0.64, 0.66, 20, 8, 22],
+    [0.82, 0.72, 0.7, 14, 8, 14],
     [0.9, 0.76, 0.62, 18, 10, 6],
     [0.98, 0.86, 0.68, 14, 8, 0],
     [0.95, 0.72, 0.58, 30, 12, 6],

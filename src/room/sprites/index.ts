@@ -18,7 +18,10 @@ export function spriteFor(id: string): Sprite | undefined {
   if (!OBJECT_IDS.includes(id as ObjectId)) return undefined;
   const hit = cache.get(id);
   if (hit) return hit;
-  const L = LAYOUTS.wide;
+  const base = LAYOUTS.wide;
+  // Dish Watch's camera sits on a shelf well above its rack in the room; for a standalone sprite, tuck it in.
+  const spots = id === 'dishwatch' ? { ...base.spots, dishwatch: { ...base.spots.dishwatch!, at: [32, 54] as const, box: [8, 54, 39, 26] as const } } : base.spots;
+  const L = { ...base, spots };
   const spot = L.spots[id as ObjectId]!;
   const [bx, by, bw, bh] = spot.box;
   const pad = id === 'monkeyclaw' ? 3 : 0;

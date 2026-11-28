@@ -79,7 +79,7 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
         class="room-ezzy"
         data-ezzy
         aria-hidden="true"
-        style={`--wx:${wide.ezzy[0] - 4};--wy:${wide.ezzy[1] - 16};--ww:26;--wh:48;--tx:${tall.ezzy[0] - 4};--ty:${tall.ezzy[1] - 16};--tw:26;--th:48`}
+        style={`--wx:${wide.ezzy[0] - 3};--wy:${wide.ezzy[1] - 15};--ww:24;--wh:44;--tx:${tall.ezzy[0] - 3};--ty:${tall.ezzy[1] - 15};--tw:24;--th:44`}
       >
       </div>
       <ul class="room-objects">
@@ -355,8 +355,8 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
     border-color: #c9a85a;
   }
   .room-obj[data-tier='also'] .room-tag { opacity: 0; transition: opacity 0.15s; }
-  .room-obj[data-tier='also'][data-on] .room-tag { opacity: 1; }
-  .room:not([data-live]) .room-obj[data-tier='also'] .room-tag { opacity: 1; }
+  .room-obj[data-tier='also'][data-on] .room-tag,
+  .room-obj[data-tier='also']:focus-visible .room-tag { opacity: 1; }
   @media (min-width: 640px) {
     .room-tag-label { font-size: 13px; }
   }

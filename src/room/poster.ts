@@ -16,5 +16,7 @@ export function posterDataURI(layout: keyof typeof LAYOUTS, ids: ObjectId[]): st
   const px = new Uint8Array(p.d.length);
   for (let i = 0; i < px.length; i++) px[i] = m[i] * n + p.d[i];
   const png = encodeIndexedPNG(L.w, L.h, px, pal);
-  return 'data:image/png;base64,' + Buffer.from(png).toString('base64');
+  let bin = '';
+  for (const b of png) bin += String.fromCharCode(b);
+  return 'data:image/png;base64,' + btoa(bin);
 }
