@@ -50,10 +50,19 @@ const png = (w: number, h: number, px: Uint8Array, s: Slice, alpha = false) => {
   return 'data:image/png;base64,' + btoa(bin);
 };
 const objectId = spriteOf(project) as ObjectId;
+// Day paper and the night desk each get their own header; the geometry is the same, only the light differs.
 const slices = { t: headerSlice(objectId, 'tall'), w: headerSlice(objectId, 'wide') };
-const head = Object.fromEntries(
-  Object.entries(slices).map(([m, s]) => [m, { band: png(s.cols, s.rows, s.px, s), cut: png(s.obj[2], s.obj[3], s.cut, s, true) }]),
-) as Record<keyof typeof slices, { band: string; cut: string }>;
+const nightSlices = { t: headerSlice(objectId, 'tall', 'night'), w: headerSlice(objectId, 'wide', 'night') };
+for (const m of ['t', 'w'] as const)
+  if (slices[m].obj.join() !== nightSlices[m].obj.join() || slices[m].cols !== nightSlices[m].cols)
+    console.warn(`[header] ${project.id}: the night header's geometry differs from the day one (${m})`);
+type Head = Record<keyof typeof slices, { band: string; cut: string }>;
+const pngs = (set: typeof slices) =>
+  Object.fromEntries(
+    Object.entries(set).map(([m, s]) => [m, { band: png(s.cols, s.rows, s.px, s), cut: png(s.obj[2], s.obj[3], s.cut, s, true) }]),
+  ) as Head;
+const head = pngs(slices);
+const headNight = pngs(nightSlices);
 const headVars = Object.entries(slices)
   .map(([m, s]) => `--k-${m}:${s.k};--cols-${m}:${s.cols};--rows-${m}:${s.rows};--cx-${m}:${s.cx};--ox-${m}:${s.obj[0]};--oy-${m}:${s.obj[1]};--ow-${m}:${s.obj[2]};--oh-${m}:${s.obj[3]}`)
   .join(';') + `;--band-gap:${PAGE.gapRem}rem`;
@@ -127,14 +136,22 @@ const started = d.since.toISOString().slice(0, 7);
 
   <article class="page project" style={headVars}>
     <div class="band">
-      <picture>
+      <picture class="day">
         <source media={tallMedia} srcset={head.t.band} />
         <img class="band-img" src={head.w.band} alt={projectImage(project).alt} decoding="sync" />
       </picture>
+      <picture class="night">
+        <source media={tallMedia} srcset={headNight.t.band} />
+        <img class="band-img" src={headNight.w.band} alt={projectImage(project).alt} decoding="sync" />
+      </picture>
       <span class="sprite" transition:name={`sprite-${project.id}`}>
-        <picture>
+        <picture class="day">
           <source media={tallMedia} srcset={head.t.cut} />
           <img src={head.w.cut} alt="" decoding="sync" />
+        </picture>
+        <picture class="night">
+          <source media={tallMedia} srcset={headNight.t.cut} />
+          <img src={headNight.w.cut} alt="" decoding="sync" />
         </picture>
       </span>
     </div>
@@ -155,7 +172,7 @@ const started = d.since.toISOString().slice(0, 7);
             <span class="dot" aria-hidden="true"> · </span>
           </>
         )}
-        <time datetime={started}>{monthYear(d.since)}</time>
+        <time class="mono" datetime={started}>{monthYear(d.since)}</time>
       </p>
       {d.status && <p class="status">{smart(d.status)}</p>}
     </div>
@@ -163,7 +180,7 @@ const started = d.since.toISOString().slice(0, 7);
     {facts.length > 0 && (
       <dl class="stats">
         {facts.map((f) => (
-          <div class="stat">
+          <div class:list={['stat', { long: f.value.length > 7 }]}>
             <dt>{f.label}</dt>
             <dd>{f.value}</dd>
           </div>
@@ -176,21 +193,21 @@ const started = d.since.toISOString().slice(0, 7);
     )}
 
     {(d.images.length > 0 || d.todo.length > 0) && (
-      <div class="media wide">
+      <div class="media wide" data-reveal>
         {d.images.map((img) => <ProjectFigure src={img.src} alt={smart(img.alt)} caption={img.caption && smart(img.caption)} />)}
         {d.todo.map((t) => <Placeholder text={smart(t)} />)}
       </div>
     )}
 
     {hasBody && (
-      <div class:list={['prose', { draft: d.draftBody }]}>
+      <div class:list={['prose', { draft: d.draftBody }]} data-reveal>
         {d.draftBody && <p class="draft-mark"><span class="paper-tag">Draft wording</span><span class="visually-hidden">, not yet approved</span></p>}
         <Content />
       </div>
     )}
 
     {d.links.length > 0 && (
-      <ul class="links" role="list" aria-label="Links">
+      <ul class="links" role="list" aria-label="Links" data-reveal>
         {d.links.map((l) => (
           <li>
             <a class="link-row" href={l.href}>
@@ -203,7 +220,7 @@ const started = d.since.toISOString().slice(0, 7);
       </ul>
     )}
 
-    <nav class="shelf" aria-label="More work">
+    <nav class="shelf" aria-label="More work" data-reveal>
       <a class="shelf-item prev" href={projectHref(prev)} rel="prev">
         <span class="shelf-sprite"><Sprite id={spriteOf(prev)} scale={3} /></span>
         <span class="shelf-label">
@@ -224,6 +241,28 @@ const started = d.since.toISOString().slice(0, 7);
       <a class="link-nav" href="/"><PixelIcon name="arrow-left" /> Back to the desk</a>
     </p>
   </article>
+
+  <!-- One-handed way home: shows only while scrolling back up a long page. The top bar's link is the
+       keyboard and screen reader route, so this one stays out of their way. -->
+  <a class="desk-pill" href="/" data-desk-pill aria-hidden="true" tabindex="-1"><PixelIcon name="arrow-left" /> Desk</a>
+  <script>
+    const pill = document.querySelector<HTMLElement>('[data-desk-pill]');
+    if (pill) {
+      let lastY = scrollY;
+      let raf = 0;
+      const update = () => {
+        raf = 0;
+        const y = scrollY;
+        const dy = y - lastY;
+        if (Math.abs(dy) < 8) return;
+        const nearBottom = y + innerHeight > document.documentElement.scrollHeight - 160;
+        pill.toggleAttribute('data-show', dy < 0 && y > innerHeight * 0.8 && !nearBottom);
+        lastY = y;
+      };
+      addEventListener('scroll', () => (raf ||= requestAnimationFrame(update)), { passive: true });
+      addEventListener('pagehide', () => pill.removeAttribute('data-show'));
+    }
+  </script>
 </Base>
 
 <style>
@@ -253,6 +292,11 @@ const started = d.since.toISOString().slice(0, 7);
     height: calc(var(--rows) * var(--k) * 1px);
     background: #f0e2c8;
   }
+  /* The night desk's header: the same slice by lamplight. */
+  .band .night { display: none; }
+  :global(:root[data-theme='night']) .band { background: #58587c; }
+  :global(:root[data-theme='night']) .band .day { display: none; }
+  :global(:root[data-theme='night']) .band .night { display: inline; }
   .band img { max-width: none; image-rendering: pixelated; }
   .band-img {
     position: absolute;
@@ -314,12 +358,20 @@ const started = d.since.toISOString().slice(0, 7);
   .status { color: var(--ink-soft); }
   .dot { color: var(--muted); }
 
-  /* The one bold moment: numbers, set large in tabular figures. */
+  /* The one bold moment: numbers, set large in tabular figures. On phones a grid: short numbers sit
+     three across, and a long value (a model name, a phrase) takes a row of its own instead of wrapping
+     beside its neighbours. */
   .stats {
     margin-top: var(--s-6);
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--s-4) var(--s-7);
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+    gap: var(--s-4) var(--s-4);
+  }
+  .stat.long { grid-column: 1 / -1; }
+  .stat.long dd { font-size: 1.375rem; line-height: 1.2; }
+  @media (min-width: 40rem) {
+    .stats { display: flex; flex-wrap: wrap; gap: var(--s-4) var(--s-7); }
+    .stat.long dd { font-size: 1.75rem; line-height: 1.1; }
   }
   .stat { display: flex; flex-direction: column-reverse; gap: 2px; }
   .stat dd { margin: 0; font-size: 1.75rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; color: var(--ink); }
@@ -343,8 +395,8 @@ const started = d.since.toISOString().slice(0, 7);
   .draft-mark .paper-tag { --fill: var(--tag); }
 
   /* Links: quiet rows; the label inks its underline on hover. */
-  .links { list-style: none; padding: 0; margin-top: var(--s-7); border-top: 1px solid var(--rule); }
-  .links li { border-bottom: 1px solid var(--rule); }
+  .links { list-style: none; padding: 0; margin-top: var(--s-7); border-top: var(--hair) solid var(--hairline); }
+  .links li { border-bottom: var(--hair) solid var(--hairline); }
   .link-row {
     display: flex;
     align-items: center;
@@ -352,7 +404,9 @@ const started = d.since.toISOString().slice(0, 7);
     min-height: 3.25rem;
     color: var(--ink);
     text-decoration: none;
+    transition: transform 140ms ease;
   }
+  .link-row:active { transform: scale(0.985); }
   .link-row:focus-visible { outline-offset: -2px; }
   .link-label { font-weight: 620; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.22em; text-decoration-color: transparent; transition: text-decoration-color 120ms ease; }
   .link-url { color: var(--muted); font-size: var(--text-sm); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
@@ -391,7 +445,9 @@ const started = d.since.toISOString().slice(0, 7);
     min-width: 0;
     color: var(--ink);
     text-decoration: none;
+    transition: transform 140ms ease;
   }
+  .shelf-item:active { transform: scale(0.985); }
   .shelf-item.prev { justify-self: start; justify-items: start; text-align: left; }
   .shelf-item.next { justify-self: end; justify-items: end; text-align: right; }
   .shelf-item.next .shelf-label { justify-items: end; }
@@ -423,6 +479,40 @@ const started = d.since.toISOString().slice(0, 7);
   .shelf-item:focus-visible { outline-offset: 6px; }
 
   .back { margin-top: var(--s-6); }
+
+  /* The ← Desk pill: translucent paper at the bottom left, in thumb reach. */
+  .desk-pill {
+    position: fixed;
+    z-index: 20;
+    left: max(var(--gutter), env(safe-area-inset-left));
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 4px);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    min-height: var(--tap);
+    padding: 0 var(--s-4) 0 var(--s-3);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: var(--ink);
+    text-decoration: none;
+    background: color-mix(in srgb, var(--card) 72%, transparent);
+    -webkit-backdrop-filter: blur(12px) saturate(1.2);
+    backdrop-filter: blur(12px) saturate(1.2);
+    border: 1px solid color-mix(in srgb, var(--rule-deep) 80%, transparent);
+    border-radius: 999px;
+    box-shadow: 0 6px 18px -10px rgba(36, 33, 43, 0.4);
+    opacity: 0;
+    transform: translateY(calc(100% + 24px));
+    visibility: hidden;
+    transition: opacity 180ms ease, transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s 260ms;
+  }
+  .desk-pill[data-show] {
+    opacity: 1;
+    transform: none;
+    visibility: visible;
+    transition: opacity 180ms ease, transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s;
+  }
+  .desk-pill:active { transform: scale(0.96); }
 
   @media (min-width: 48rem) {
     .head { margin-top: var(--s-7); }

@@ -25,6 +25,8 @@ export interface LiveData {
   /** Build-time snapshot; the room may refresh weather client-side. */
   downrightStars?: number;
   latestCommit?: { repo: string; message: string; date: string; url: string };
+  /** The last few public commits, newest first (latestCommit is the first). Tapping the Mac cycles them. */
+  recentCommits?: { repo: string; message: string; date: string; url: string }[];
   /** Set client-side from Open-Meteo; undefined means "unknown", never fake it. */
   weather?: { code: number; tempC: number; isDay: boolean };
 }

@@ -1,6 +1,8 @@
 /*
- * Design tokens. Light only: every color is explicit, nothing follows the OS theme.
- * The first five colors are shared with the room lane; keep them in sync with src/room.
+ * Design tokens. Two themes, day paper and the night desk, and neither follows the OS theme: the site
+ * goes night when the room's Santa Cruz sky does, or when a visitor flips the room's light switch
+ * (Base.astro sets html[data-theme] before first paint). The first five day colors are shared with the
+ * room lane; keep them in sync with src/room.
  */
 :root {
   color-scheme: light;
@@ -22,9 +24,20 @@
   --tag-edge: #D8BE72;
   --tag-ink: #5E4A12;
   --selection: #F3DE9A;
+  /* Hairline dividers: warm ink, one device pixel thin on high-DPI screens. */
+  --hairline: #D9CCB7;
+  --hair: 1px;
+  /* Paper grain over the whole page (base.css); multiplied into the cream. */
+  --grain-opacity: 0.028;
+  --grain-blend: multiply;
+  /* A slip of paper on the page: paper tags keep dark ink in both themes. */
+  --slip-ink: #24212B;
+  --theme-ease: 360ms cubic-bezier(0.3, 0.6, 0.3, 1);
 
-  /* Type: one family, Hanken Grotesk (digits are tabular by default). */
+  /* Type: Hanken Grotesk for everything you read; IBM Plex Mono for small meta (dates, commits, the clock,
+     status tags). Titles and the big numbers stay Hanken (Ezzy, Sat 28 Nov 2026). */
   --font: 'Hanken Grotesk Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 
   /* Scale. Nothing a visitor reads is below 15px; body copy is 17px. */
   --text-sm: 0.9375rem;   /* 15px labels, captions, meta */
@@ -56,10 +69,40 @@
   --tap: 44px;
 }
 
+@media (min-resolution: 2dppx) {
+  :root { --hair: 0.5px; }
+}
+
 @media (min-width: 48rem) {
   :root {
     --gutter: 2rem;
     --text-lede: 1.3125rem; /* 21px */
     --text-h1: 2.125rem;
   }
+}
+
+/*
+ * The night desk: the page after dark, lit like the room by one warm lamp. Plum-black paper (the room's
+ * outline color, deepened), cream ink, and the same warm rules. Contrast: ink 14:1, muted 6.8:1.
+ */
+:root[data-theme='night'] {
+  color-scheme: dark;
+  --paper: #1D1A21;
+  --ink: #F1E9DC;
+  --muted: #A8A097;
+  --rule: #36303A;
+  --link: #8DC6DD;
+
+  --paper-deep: #27232C;
+  --ink-soft: #DDD4C6;
+  --link-deep: #BCE0EE;
+  --rule-deep: #4C4550;
+  --card: #2A2530;
+  --tag: #3A3220;
+  --tag-edge: #8A7638;
+  --tag-ink: #F0DDA0;
+  --selection: #5C4A1C;
+  --hairline: #423A45;
+  --grain-opacity: 0.03;
+  --grain-blend: screen;
 }

@@ -6,10 +6,11 @@
  * with real links over each object. The script upgrades it to the live canvas.
  */
 import type { RoomProject, LiveData } from '../../room/contract';
-import { LAYOUTS, type ObjectId } from '../../room/scene';
+import { LAYOUTS, SWITCH, screenRect, type ObjectId } from '../../room/scene';
 import { OBJECT_IDS } from '../../room/sprites/index';
 import { posterDataURI, presentSprites } from '../../room/poster';
 import { site } from '../../data/site';
+import PixelIcon from '../PixelIcon.astro';
 
 interface Props {
   projects: RoomProject[];
@@ -53,6 +54,10 @@ const config = {
   overrides,
 };
 const commit = live.latestCommit;
+const rectVars = (w: readonly number[], t: readonly number[]) =>
+  `--wx:${w[0]};--wy:${w[1]};--ww:${w[2]};--wh:${w[3]};--tx:${t[0]};--ty:${t[1]};--tw:${t[2]};--th:${t[3]}`;
+const switchVars = rectVars([...wide.lightSwitch, SWITCH.w, SWITCH.h], [...tall.lightSwitch, SWITCH.w, SWITCH.h]);
+const screenVars = rectVars(screenRect(wide), screenRect(tall));
 const names = known.filter((p) => p.tier !== 'also').map((p) => p.name);
 const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room with a window onto the Santa Cruz coast. Around him: ${names.join(', ')}.`;
 ---
@@ -64,11 +69,18 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
       (function () {
         var r = document.currentScript.closest('[data-room]');
         r.setAttribute('data-js', '');
+        var theme = window.siteTheme;
         // The room's zoom-out on the way back needs to know if this load was revealed before it mounted.
         addEventListener('pagereveal', function () { r.setAttribute('data-revealed', ''); }, { once: true });
+        // Dark like the runtime decides it (src/room/sky.ts): night, or dusk (the sun under 8° after noon).
+        // A switched-on night is dark; a switched-on day isn't.
+        if (!theme) return;
+        if (theme.night) return r.setAttribute('data-dark', '');
+        if (theme.forced) return;
         try {
-          var h = +new Date().toLocaleString('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' });
-          if (h < 7 || h >= 17) r.setAttribute('data-dark', '');
+          var now = new Date();
+          var h = +now.toLocaleString('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' });
+          if (theme.sunAt(now) < 8 && h >= 12) r.setAttribute('data-dark', '');
         } catch (e) {}
       })();
     </script>
@@ -90,6 +102,10 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
         style={`--wx:${wide.ezzy[0] - 3};--wy:${wide.ezzy[1] - 20};--ww:24;--wh:49;--tx:${tall.ezzy[0] - 3};--ty:${tall.ezzy[1] - 20};--tw:24;--th:49`}
       >
       </div>
+      <!-- The Mac's screen: tap it and it cycles through the last few public commits. -->
+      <div class="room-ezzy room-imac" data-imac aria-hidden="true" style={screenVars}></div>
+      <!-- The wall switch: day paper or the night desk, for the whole site. -->
+      <button type="button" class="room-ezzy room-switch" data-switch style={switchVars} aria-pressed="false" aria-label="Lamp: night mode"></button>
       <ul class="room-objects">
         {
           ordered.map((p) => (
@@ -135,11 +151,16 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
       <span class="room-time-title" id="room-time-title">Desk over time</span>
       <span class="room-time-when" data-when aria-hidden="true">Today</span>
     </div>
-    <div class="room-time-track">
-      <input type="range" min="0" max="1" value="1" step="1" aria-labelledby="room-time-title" />
-      <span class="room-time-ticks" aria-hidden="true">
-        {ordered.map((p) => <span class="room-time-tick" data-tick={p.sprite} data-tier={p.tier ?? 'room'} />)}
-      </span>
+    <div class="room-time-row">
+      <button type="button" class="room-time-step" data-step="-1" aria-label="Previous project on the desk"><PixelIcon name="chev-left" /></button>
+      <div class="room-time-track">
+        <input type="range" min="0" max="1" value="1" step="1" aria-labelledby="room-time-title" />
+        <span class="room-time-ticks" aria-hidden="true">
+          {ordered.map((p) => <span class="room-time-tick" data-tick={p.sprite} data-tier={p.tier ?? 'room'} />)}
+          <span class="room-time-pill" data-pill>Today</span>
+        </span>
+      </div>
+      <button type="button" class="room-time-step" data-step="1" aria-label="Next project on the desk"><PixelIcon name="chev-right" /></button>
     </div>
     <div class="room-time-ends">
       <span data-start>Nov 2025</span>
@@ -452,8 +473,12 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
   .room-card-open {
     display: none;
   }
+  /* The Mac's commit card: the meta line in mono, and its View link on every screen (it's pinned by a click). */
+  .room-card[data-commit] .room-card-meta { font-family: var(--mono); font-size: 13px; }
+  .room-card[data-commit] .room-card-name { font-family: var(--mono); font-size: 15px; font-weight: 500; }
   @media (hover: none), (max-width: 639px) {
-    .room-card-open {
+    .room-card-open,
+    .room-card[data-commit] .room-card-open {
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -464,6 +489,20 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
       padding: 0 18px;
       font-weight: 600;
       font-size: 16px;
+      color: var(--paper);
+      background: var(--ink);
+      border-radius: 4px;
+      text-decoration: none;
+    }
+  }
+  @media (hover: hover) and (min-width: 640px) {
+    .room-card[data-commit] .room-card-open {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--tap);
+      padding: 0 14px;
+      font-weight: 600;
+      font-size: 15px;
       color: var(--paper);
       background: var(--ink);
       border-radius: 4px;
@@ -569,14 +608,68 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
   }
   .room-time-title { font-weight: 500; }
   .room-time-when {
-    font-weight: 600;
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 500;
     color: var(--ink);
     font-variant-numeric: tabular-nums;
   }
+  .room-time-row { display: flex; align-items: center; }
   .room-time-track {
     position: relative;
+    flex: 1;
+    min-width: 0;
     height: 44px;
   }
+  /* ‹ › on phones: step from one arrival to the next. They also keep the thumb clear of the screen
+     edges, where a drag would fight the system's back swipe. */
+  .room-time-step {
+    display: none;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    cursor: pointer;
+    touch-action: manipulation;
+    border-radius: 6px;
+    transition: transform 120ms ease, background-color 120ms ease;
+  }
+  .room-time-step:active { transform: scale(0.92); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+  @media (max-width: 639px) {
+    .room-time-step { display: inline-flex; }
+    .room-time-row { margin-inline: -10px; }
+  }
+  /* While scrubbing, the date rides above the thumb. */
+  .room-time-pill {
+    --f: 1;
+    position: absolute;
+    left: clamp(1.75rem, calc(var(--f) * 100%), calc(100% - 1.75rem));
+    bottom: 17px;
+    transform: translate(-50%, 4px);
+    padding: 2px 7px;
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: nowrap;
+    color: var(--slip-ink);
+    background: var(--tag);
+    border: 1px solid var(--slip-ink);
+    border-radius: 2px;
+    box-shadow: 1px 2px 0 rgba(36, 33, 43, 0.15);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease, transform 160ms cubic-bezier(0.3, 1.5, 0.5, 1);
+  }
+  .room[data-scrub] .room-time-pill { opacity: 1; transform: translate(-50%, 0); }
+  /* The pill carries the date while scrubbing; the corner label steps aside so they don't collide. */
+  .room-time-when { transition: opacity 120ms ease; }
+  .room[data-scrub] .room-time-when { opacity: 0; }
   .room-time-ticks {
     position: absolute;
     left: 9px;
@@ -635,6 +728,7 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
     border-radius: 3px;
   }
   .room-time input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
+  .room-time-ends [data-start] { font-family: var(--mono); font-size: 13px; }
   .room-time-ends {
     display: flex;
     justify-content: space-between;
@@ -660,6 +754,36 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
   }
   .room-time-ends button:hover { text-decoration-color: currentColor; }
   .room[data-past] .room-time-ends button { visibility: visible; }
+
+  /* The wall switch: its art is drawn in the room; this is the 44px target over it. */
+  .room-switch {
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .room-switch::before {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+  .room-switch:focus { outline: none; }
+  .room-switch:focus-visible::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border: 2px dashed var(--ink);
+    border-radius: 3px;
+  }
+  .room-imac { cursor: pointer; }
+
+  /* The timeline sits on the page, not in the room: at night it takes the night desk's ink. */
+  :global(:root[data-theme='night']) .room-time { --ink: #F1E9DC; --muted: #A8A097; --rule: #4C4550; --paper: #1D1A21; }
 
   .room-sr {
     position: absolute;

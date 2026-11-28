@@ -75,7 +75,7 @@ const personLd = {
       <h2 id="work-label" class="section-label">Work</h2>
       <ol class="work" role="list">
         {work.map((p) => (
-          <li>
+          <li data-reveal>
             <a class="row" href={projectHref(p)}>
               <span class="sprite" transition:name={`sprite-${p.id}`}>
                 <Sprite id={spriteOf(p)} scale={3} />
@@ -98,7 +98,7 @@ const personLd = {
         {also.map((p) => {
           const link = p.data.links[0];
           return (
-            <li>
+            <li data-reveal>
               {link ? (
                 <a class="link-quiet" href={link.href}><span class="name">{p.data.name}</span><PixelIcon name="arrow-out" /></a>
               ) : (
@@ -141,14 +141,14 @@ const personLd = {
     top: 0.72em;
     width: 4px;
     height: 4px;
-    background: #C9BFAF;
+    background: var(--rule-deep);
   }
   .block { margin-top: var(--s-8); --hang-offset: 1.6rem; }
   #also { --hang-offset: 0.15rem; }
 
   /* Work list */
-  .work { list-style: none; padding: 0; border-top: 1px solid var(--rule); }
-  .work li { border-bottom: 1px solid var(--rule); }
+  .work { list-style: none; padding: 0; border-top: var(--hair) solid var(--hairline); }
+  .work li { border-bottom: var(--hair) solid var(--hairline); }
   .row {
     display: grid;
     grid-template-columns: 48px minmax(0, 1fr);
@@ -161,8 +161,10 @@ const personLd = {
     color: inherit;
     text-decoration: none;
     border-radius: 6px;
-    transition: background-color 140ms ease;
+    transition: background-color 140ms ease, transform 140ms ease;
   }
+  /* Pressed: the row gives a little under the thumb (the status tag inside goes with it). */
+  .row:active { transform: scale(0.985); background: var(--paper-deep); }
   .row:hover { background: var(--paper-deep); color: inherit; }
   .row:focus-visible { outline-offset: -2px; }
   .sprite { grid-area: sprite; display: block; width: 48px; height: 48px; color: var(--muted); }

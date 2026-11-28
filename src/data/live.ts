@@ -45,14 +45,22 @@ async function downrightStars(): Promise<number | undefined> {
   return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
 }
 
-async function latestCommit(): Promise<LiveData['latestCommit']> {
+type Commit = NonNullable<LiveData['latestCommit']>;
+const RECENT = 5;
+
+/** The last few public commits, newest first: the head of each recent push. */
+async function recentCommits(): Promise<Commit[]> {
   const events = await github(`/users/${USER}/events/public?per_page=50`);
-  if (!Array.isArray(events)) return undefined;
+  if (!Array.isArray(events)) return [];
+  const out: Commit[] = [];
+  const seen = new Set<string>();
   for (const event of events) {
+    if (out.length >= RECENT) break;
     if (!isObj(event) || event.type !== 'PushEvent' || !isObj(event.repo) || !isObj(event.payload)) continue;
     const repo = str(event.repo.name);
     const sha = str(event.payload.head);
-    if (!repo || !sha) continue;
+    if (!repo || !sha || seen.has(sha)) continue;
+    seen.add(sha);
 
     // Push payloads may omit commit details; fetch the head commit when they do.
     let message: string | undefined;
@@ -69,16 +77,19 @@ async function latestCommit(): Promise<LiveData['latestCommit']> {
     }
     const firstLine = message?.split('\n')[0]?.trim();
     if (!firstLine || !date) continue;
-    return { repo, message: firstLine, date, url: `https://github.com/${repo}/commit/${sha}` };
+    out.push({ repo, message: firstLine, date, url: `https://github.com/${repo}/commit/${sha}` });
   }
-  return undefined;
+  return out;
 }
 
 async function load(): Promise<LiveData> {
-  const [stars, commit] = await Promise.all([downrightStars(), latestCommit()]);
+  const [stars, commits] = await Promise.all([downrightStars(), recentCommits()]);
   const live: LiveData = {};
   if (stars !== undefined) live.downrightStars = stars;
-  if (commit) live.latestCommit = commit;
+  if (commits.length) {
+    live.latestCommit = commits[0];
+    live.recentCommits = commits;
+  }
   return live;
 }
 

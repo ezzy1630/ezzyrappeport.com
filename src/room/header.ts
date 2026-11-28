@@ -1,6 +1,6 @@
 /**
- * The header of every project page: a slice of the room around the project's object, in the day palette,
- * drawn large at a whole-number scale. The room's zoom (zoom.ts) lands on exactly this slice, so the
+ * The header of every project page: a slice of the room around the project's object, in the day palette
+ * (or the night one, for the night desk), drawn large at a whole-number scale. The room's zoom (zoom.ts) lands on exactly this slice, so the
  * last frame of the zoom is the page header and the hand-off has nothing to jump.
  *
  * Everything about the header's geometry lives here. The project page renders the slice at build time
@@ -10,7 +10,7 @@
  * tokens.css).
  */
 import { Pix } from './gfx.ts';
-import { KEYS, paletteRGB } from './palette.ts';
+import { KEYS, paletteRGB, type Phase } from './palette.ts';
 import { drawScene, lightMask, LAYOUTS, staticState, type ObjectId, type Rect } from './scene.ts';
 
 /** Phones get the tall room (Room.astro: `max-width: 639px`), and the header follows the same split. */
@@ -78,10 +78,13 @@ export interface Slice {
   palette: [number, number, number][];
 }
 
-/** The day palette at every light level, indexed like `px`. */
-function dayPalette(): [number, number, number][] {
+/** The header's phases: the page is day paper or the night desk, and its header follows. */
+export type HeaderPhase = Extract<Phase, 'day' | 'night'>;
+
+/** One phase's palette at every light level, indexed like `px`. */
+function phasePalette(phase: HeaderPhase): [number, number, number][] {
   const pal: [number, number, number][] = [];
-  for (let lv = 0; lv < 5; lv++) pal.push(...paletteRGB('day', lv));
+  for (let lv = 0; lv < 5; lv++) pal.push(...paletteRGB(phase, lv));
   return pal;
 }
 
@@ -90,21 +93,21 @@ function dayPalette(): [number, number, number][] {
  * the iMac stay, the other projects' objects don't, so nothing competes with the subject (in the zoom
  * they recede with the rest of the room). Pure: the build and the browser get the same pixels.
  */
-export function headerSlice(id: ObjectId, mode: HeaderMode): Slice {
+export function headerSlice(id: ObjectId, mode: HeaderMode, phase: HeaderPhase = 'day'): Slice {
   const L = LAYOUTS[mode];
   if (!L.spots[id]) throw new Error(`[header] "${id}" has no spot in the ${mode} room`);
   const W = L.w + MARGIN_X * 2, H = L.h + MARGIN_Y;
   // The object is drawn switched on (the mug steams, the lamp lights), but the rest of the room stays
   // calm: an active project also takes over the iMac's screen, which would compete with the subject.
-  const st = staticState('day', [id]);
+  const st = staticState(phase, [id]);
   st.active = id;
   const lit = new Pix(W, H);
   drawScene(lit, L, st);
-  const empty = staticState('day', []);
+  const empty = staticState(phase, []);
   empty.active = id;
   const bare = new Pix(W, H);
   drawScene(bare, L, empty);
-  const calm = staticState('day', [id]);
+  const calm = staticState(phase, [id]);
   calm.away = true;
   const full = new Pix(W, H);
   drawScene(full, L, calm);
@@ -119,7 +122,7 @@ export function headerSlice(id: ObjectId, mode: HeaderMode): Slice {
         if (y < by0) by0 = y;
         if (y > by1) by1 = y;
       }
-  const mask = lightMask(L, W, 'day', st, H);
+  const mask = lightMask(L, W, phase, st, H);
   const n = KEYS.length;
 
   const f = FRAMES[id][mode];
@@ -147,7 +150,7 @@ export function headerSlice(id: ObjectId, mode: HeaderMode): Slice {
     }
   return {
     mode, k, cols, rows, x0: ix - ox, y0: iy, cx: cols / 2,
-    obj: [bx0 - ix, by0 - iy, ow, oh], px, cut, palette: dayPalette(),
+    obj: [bx0 - ix, by0 - iy, ow, oh], px, cut, palette: phasePalette(phase),
   };
 }
 

@@ -47,4 +47,13 @@ const { stage, quiet = false, class: className } = Astro.props;
     box-shadow: none;
     transform: rotate(-1deg);
   }
+
+  /* The night desk: the tinted tags stay lit slips of paper with dark ink; the flat ones go quiet in the dark. */
+  :global(:root[data-theme='night']) .stage-tag { --text: var(--slip-ink); --edge: #0E0C11; --shadow: rgba(0, 0, 0, 0.5); }
+  :global(:root[data-theme='night']) .stage-tag:is([data-stage='prototype'], [data-stage='paused']),
+  :global(:root[data-theme='night']) .stage-tag.quiet { --edge: #5E5664; --text: var(--muted); }
+  :global(:root[data-theme='night']) .stage-tag.quiet:not([data-stage='prototype'], [data-stage='paused']) {
+    --text: var(--ink-soft);
+    background: color-mix(in srgb, var(--fill) 24%, var(--card));
+  }
 </style>

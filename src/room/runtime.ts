@@ -8,13 +8,14 @@
  */
 import { Pix } from './gfx.ts';
 import { palette32, type Phase } from './palette.ts';
-import { drawScene, lightMask, staticState, GULL_MS, LAYOUTS, type Layout, type ObjectId, type SceneState } from './scene.ts';
+import { drawScene, lightMask, screenRect, staticState, GULL_MS, HOP_MS, LAYOUTS, type Layout, type ObjectId, type SceneState } from './scene.ts';
 import { pacificToday, phaseAt, weatherFromCode, type Weather } from './sky.ts';
 import type { LiveData, RoomProject } from './contract.ts';
 import { DEFAULT_LOOK, LOOKS, type Look } from './sprites/ezzy-heads.ts';
 import { COLORS, DEFAULT_COLOR, DEFAULT_OUTFIT, OUTFITS, type ColorName, type OutfitName } from './sprites/ezzy.ts';
 import { spriteAnchor } from './sprites/index.ts';
 import { createZoom, LEFT_KEY } from './zoom.ts';
+import { siteTheme } from '../lib/theme.ts';
 
 export interface RoomConfig {
   projects: RoomProject[];
@@ -52,6 +53,9 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   const range = timeline?.querySelector<HTMLInputElement>('input[type=range]') ?? null;
   const when = timeline?.querySelector<HTMLElement>('[data-when]') ?? null;
   const todayBtn = timeline?.querySelector<HTMLButtonElement>('[data-today]') ?? null;
+  const pill = timeline?.querySelector<HTMLElement>('[data-pill]') ?? null;
+  const switchBtn = root.querySelector<HTMLButtonElement>('[data-switch]');
+  const imacHit = root.querySelector<HTMLElement>('[data-imac]');
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
@@ -88,6 +92,12 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     still: reduce.matches,
   };
 
+  /** The Mac's commit card (see the Mac, below). */
+  const commits = cfg.live.recentCommits?.length ? cfg.live.recentCommits : cfg.live.latestCommit ? [cfg.live.latestCommit] : [];
+  let commitIdx = 0;
+  let commitShown = false;
+  let boostUntil = 0;
+
   /* ---------------------------------------------------------------- time of day and weather */
 
   function clockDate(): Date {
@@ -97,13 +107,34 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   function updatePhase() {
     const forced = cfg.overrides ? qs.get('t') : null;
     const named = forced && ['morning', 'day', 'dusk', 'night'].includes(forced) ? (forced as Phase) : null;
-    const phase = named ?? phaseAt(clockDate(), cfg.location.lat, cfg.location.lon, cfg.location.timeZone);
+    const real = named ?? phaseAt(clockDate(), cfg.location.lat, cfg.location.lon, cfg.location.timeZone);
+    // The page follows the room's sky, unless the visitor has flipped the switch: then the room follows them.
+    // A ?t= override (dev, the room lab) is a pretend sky: it mustn't touch the visitor's real theme.
+    const theme = siteTheme();
+    if (!forced) theme?.sync(real === 'night');
+    const phase: Phase = theme?.forced?.mode ?? real;
+    if (switchBtn) switchBtn.setAttribute('aria-pressed', String(phase === 'night'));
+    root.toggleAttribute('data-dark', phase === 'night' || phase === 'dusk');
     if (phase !== st.phase) {
       st.phase = phase;
       root.dataset.phase = phase;
       rebuild();
     }
   }
+
+  // The light switch: the whole site goes over to the night desk, or back to day paper.
+  switchBtn?.addEventListener('click', () => {
+    const night = st.phase !== 'night';
+    const flip = () => {
+      siteTheme()?.set(night);
+      updatePhase();
+      frame();
+    };
+    const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+    if (!st.still && doc.startViewTransition) doc.startViewTransition(flip);
+    else flip();
+    wake();
+  });
   const fogNote = root.querySelector<HTMLElement>('[data-fog]');
   function setWeather(w: Weather) {
     st.weather = w;
@@ -253,6 +284,10 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       const atToday = ms >= todayMs - DAY / 2;
       const label = atToday ? 'Today' : new Date(ms).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
       when.textContent = label;
+      if (pill) {
+        pill.textContent = label;
+        pill.style.setProperty('--f', String((ms - start) / (todayMs - start)));
+      }
       range.setAttribute('aria-valuetext', `${atToday ? 'Today' : new Date(ms).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}: ${count} ${count === 1 ? 'project' : 'projects'} on the desk`);
       root.toggleAttribute('data-past', !atToday);
     }
@@ -279,6 +314,49 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       applyDate(todayMs, true);
       wake();
     });
+
+    // Jump to a milestone: the day a project arrived on the desk (or today).
+    const goTo = (ms: number) => {
+      const at = Math.min(todayMs, ms);
+      range.value = String(Math.min(span, Math.ceil((at - start) / DAY)));
+      applyDate(at, true);
+      wake();
+    };
+    const milestones = [...new Set([...projects.values()].map(sinceOf))].sort((a, b) => a - b);
+    // ‹ › on phones: the previous or next arrival, so nobody has to land a thumb on a 6px diamond.
+    timeline!.querySelectorAll<HTMLButtonElement>('[data-step]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const dir = Number(b.dataset.step);
+        const next = dir > 0 ? (milestones.find((m) => m > dateMs + DAY / 2) ?? todayMs) : ([...milestones].reverse().find((m) => m < dateMs - DAY / 2) ?? start);
+        goTo(next);
+      }),
+    );
+    // A tap (not a drag) within 22px of a diamond lands on it: each diamond is a 44px target.
+    const ticks = [...timeline!.querySelectorAll<HTMLElement>('[data-tick]')];
+    let down: { x: number; t: number } | null = null;
+    range.addEventListener('pointerdown', (e) => {
+      down = { x: e.clientX, t: performance.now() };
+      root.setAttribute('data-scrub', '');
+    });
+    // On the window: a drag that ends off the slider must still put the pill away.
+    const up = (e: PointerEvent) => {
+      const d = down;
+      if (!d) return;
+      down = null;
+      root.removeAttribute('data-scrub');
+      if (Math.abs(e.clientX - d.x) > 6 || performance.now() - d.t > 500) return;
+      let best: { ms: number; dist: number } | null = null;
+      for (const tick of ticks) {
+        const p = projects.get(tick.dataset.tick as ObjectId);
+        if (!p) continue;
+        const r = tick.getBoundingClientRect();
+        const dist = Math.abs(r.left + r.width / 2 - e.clientX);
+        if (dist <= 22 && (!best || dist < best.dist)) best = { ms: sinceOf(p), dist };
+      }
+      if (best) goTo(best.ms);
+    };
+    addEventListener('pointerup', up);
+    range.addEventListener('pointercancel', () => ((down = null), root.removeAttribute('data-scrub')));
   }
 
   /* ---------------------------------------------------------------- selection and the card */
@@ -293,6 +371,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     if (next !== st.active) {
       st.active = next;
       st.activeT0 = st.t;
+      commitShown = false;
       links.forEach((a, id) => a.toggleAttribute('data-on', id === next));
       if (next === 'etch' || st.phase !== 'day') rebuild();
       showCard(next);
@@ -319,6 +398,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     cardMeta.hidden = stars === null;
     cardOpen.href = p.href;
     cardOpen.textContent = p.tier === 'also' ? 'See it' : 'Open';
+    card.removeAttribute('data-commit');
     card.hidden = false;
     card.toggleAttribute('data-pinned', selected === id);
     // Place it: phones dock it on the floor (CSS); desktop hangs it under the object.
@@ -340,6 +420,8 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     root.setAttribute('data-touched', '');
     prefetch(id);
     kick(id, 1);
+    // A tap lifts the object a few pixels on a small spring: the room noticed.
+    st.hop = { id, t0: st.t };
     setActive();
   }
   function deselect() {
@@ -356,6 +438,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     art: () => off,
     visible: () => [MX, 0, W, L.h] as const,
     scale: () => scale,
+    phase: () => (st.phase === 'night' ? 'night' : 'day'),
     ox: () => Math.floor((AW - L.w) / 2),
     anchor: (id) => {
       const spot = L.spots[id];
@@ -502,10 +585,12 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   // Tapping the room anywhere else lets go of the selection.
   stage.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
-    if (t.closest('a[data-id]') || t.closest('[data-card]') || t.closest('[data-ezzy]')) return;
+    if (t.closest('a[data-id]') || t.closest('[data-card]') || t.closest('[data-ezzy]') || t.closest('[data-imac]') || t.closest('[data-switch]')) return;
     if (selected) deselect();
+    else if (commitShown) hideCommit();
   });
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && commitShown) hideCommit();
     if (e.key === 'Escape' && (selected || focused)) {
       selected = null;
       (document.activeElement as HTMLElement | null)?.blur?.();
@@ -550,6 +635,58 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   });
   ezzyHit.addEventListener('click', () => (wave(), wake()));
 
+  // The Mac: tap the screen and it blinks over to the next of the last few public commits, typing it
+  // out quickly, with the commit itself on the card (where it can be read and opened).
+  function showCommit(i: number) {
+    const c = commits[i];
+    st.commit = { repo: c.repo.split('/').pop() ?? '', message: c.message.split('\n')[0] };
+    st.typed = 0;
+    holdUntil = 0;
+    st.screenBlink = st.t;
+    boostUntil = st.t + 6000;
+    cardName.textContent = c.repo.split('/').pop() ?? c.repo;
+    cardLine.textContent = c.message;
+    const date = new Date(c.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: cfg.location.timeZone });
+    cardMeta.textContent = commits.length > 1 ? `Commit ${i + 1} of ${commits.length} · ${date}` : date;
+    cardMeta.hidden = false;
+    card.setAttribute('data-commit', '');
+    cardOpen.href = c.url;
+    cardOpen.textContent = 'View';
+    card.hidden = false;
+    card.setAttribute('data-pinned', '');
+    placeCommitCard();
+    commitShown = true;
+    dirty = true;
+    if (st.still) frame();
+  }
+  /** Phones dock the card on the floor (CSS); desktop hangs it under the Mac's screen. */
+  function placeCommitCard() {
+    if (L.name === 'tall') {
+      card.style.left = '';
+      card.style.top = '';
+      return;
+    }
+    const [sx, , sw0] = screenRect(L);
+    const cw = card.offsetWidth || 340;
+    const cx = core.offsetLeft + (sx + sw0 / 2) * scale;
+    card.style.left = Math.max(8, Math.min(stage.clientWidth - cw - 8, cx - cw / 2)) + 'px';
+    card.style.top = L.cardY * scale + 'px';
+  }
+  function hideCommit() {
+    commitShown = false;
+    card.hidden = true;
+    card.removeAttribute('data-commit');
+  }
+  imacHit?.addEventListener('click', () => {
+    if (!commits.length) return;
+    const again = commitShown;
+    selected = hovered = null;
+    setActive();
+    if (again) commitIdx = (commitIdx + 1) % commits.length;
+    showCommit(commitIdx);
+    wake();
+  });
+
   // The hidden one: click or tap the window glass and a gull crosses it. No tag, no focus, no hint.
   root.querySelector<HTMLElement>('[data-window]')?.addEventListener('click', () => {
     if (st.still || (st.gull !== undefined && st.t - st.gull < GULL_MS)) return;
@@ -572,15 +709,18 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       st.typing = !st.typing;
       nextBurst = st.t + (st.typing ? 1600 + Math.random() * 2600 : 500 + Math.random() * 1500);
     }
-    if (st.typing && st.ezzy === 'type' && st.t > holdUntil) {
+    const boosting = st.t < boostUntil;
+    if ((st.typing && st.ezzy === 'type' && st.t > holdUntil) || boosting) {
       typedAcc += dt;
-      if (typedAcc > 110) {
+      if (typedAcc > (boosting ? 40 : 110)) {
         typedAcc = 0;
         st.typed++;
+        dirty = true;
         const total = st.commit ? st.commit.message.length + 8 : 60;
         if (st.commit && st.typed > total) {
           holdUntil = st.t + 5000;
           st.typed = 0;
+          boostUntil = 0;
         }
         if (!st.commit && st.typed > 600) st.typed = 0;
       }
@@ -630,6 +770,8 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     const busy =
       st.active !== null ||
       (st.gull !== undefined && st.t - st.gull < GULL_MS) ||
+      (st.hop !== undefined && st.t - st.hop.t0 < HOP_MS) ||
+      st.t < boostUntil ||
       [...st.objects.values()].some((o) => st.t - o.t0 < 900);
     acc += dt;
     if (acc >= (busy ? 33 : 83) || dirty) {
@@ -664,6 +806,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     measure();
     frame();
     if (st.active) showCard(st.active);
+    else if (commitShown) placeCommitCard();
   }).observe(stage);
 
   phaseTimer = window.setInterval(updatePhase, 60000);

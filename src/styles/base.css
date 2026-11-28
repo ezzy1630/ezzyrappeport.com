@@ -32,6 +32,35 @@ body {
 
 main { flex: 1; }
 
+/*
+ * Paper grain: a faint fractal noise in the paper itself, like cotton stationery. It sits under the
+ * content (the body is its own stacking context), so the room and photos stay clean; multiplied into the
+ * cream by day, screened into the plum at night.
+ */
+body { isolation: isolate; }
+body::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--grain-opacity);
+  mix-blend-mode: var(--grain-blend);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .45 0 0 0 0 .4 0 0 0 2.2 -.6'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+:root[data-theme='night'] body::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 .92 0 0 0 0 .8 0 0 0 2.2 -.6'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Small meta in mono: dates, commit lines, the clock. */
+.mono {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
 h1, h2, h3 {
   font-weight: 620;
   line-height: var(--leading-tight);
@@ -94,11 +123,12 @@ a:hover { color: var(--link-deep); text-decoration-color: currentColor; }
   flex: none;
   padding: 3px 7px 2px;
   font-size: 0.75rem;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.25;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.02em;
   text-transform: uppercase;
-  font-variant-numeric: lining-nums proportional-nums;
+  font-family: var(--mono);
+  font-variant-numeric: lining-nums tabular-nums;
   white-space: nowrap;
   color: var(--text);
   background: var(--fill);
@@ -106,6 +136,24 @@ a:hover { color: var(--link-deep); text-decoration-color: currentColor; }
   border-radius: 1px;
   box-shadow: 2px 2px 0 var(--shadow);
   transform: rotate(-1.5deg);
+}
+
+/*
+ * Scroll reveal: below-the-fold blocks rise into place the first time they scroll into view. The script
+ * (Base.astro) only arms what's off screen at load, so nothing visible ever blinks out, and with
+ * JavaScript off or reduced motion everything is simply there.
+ */
+[data-reveal].reveal-armed {
+  opacity: 0;
+  transform: translateY(10px);
+}
+@media print {
+  [data-reveal].reveal-armed { opacity: 1; transform: none; }
+}
+[data-reveal].reveal-in {
+  opacity: 1;
+  transform: none;
+  transition: opacity 520ms cubic-bezier(0.2, 0.7, 0.3, 1), transform 620ms cubic-bezier(0.2, 0.7, 0.3, 1);
 }
 
 /* Ink, like the room's own focus outline. */

@@ -7,6 +7,8 @@ import { pacificDate } from '../lib/text';
 
 const live = await getLiveData();
 const commit = live.latestCommit;
+const sha = commit?.url.split('/commit/')[1]?.slice(0, 7);
+const place = site.location.label.split(',')[0];
 ---
 <footer class="site-footer page">
   <div class="inner">
@@ -25,20 +27,52 @@ const commit = live.latestCommit;
       {site.links.map((l) => <li><a class="link-quiet" href={l.href} rel="me">{l.label}</a></li>)}
     </ul>
 
-    {commit && (
-      <p class="commit">
-        <span class="commit-label">Latest public commit</span>
-        <a class="link-quiet" href={commit.url}><span class="msg">{commit.message}</span></a>
-        <span class="commit-meta">{commit.repo.split('/')[1]}, <time datetime={commit.date}>{pacificDate(commit.date)}</time></span>
+    <div class="commit">
+      <p class="commit-head">
+        {commit && <span class="commit-label">Latest public commit</span>}
+        <!-- The desk's local time, filled in by the script below (a build-time clock would be wrong). -->
+        <span class="clock" data-clock data-place={place} data-tz={site.location.timeZone} hidden>
+          <span class="clock-dot" aria-hidden="true"></span><span class="mono" data-clock-text></span>
+        </span>
       </p>
-    )}
+      {commit && (
+        <p class="commit-body">
+          <a class="link-quiet" href={commit.url}><span class="msg">{commit.message}</span></a>
+          <span class="commit-meta mono">{commit.repo.split('/')[1]}{sha && <> · {sha}</>} · <time datetime={commit.date}>{pacificDate(commit.date)}</time></span>
+        </p>
+      )}
+    </div>
   </div>
 </footer>
+
+<script>
+  import { siteTheme } from '../lib/theme';
+  const clock = document.querySelector<HTMLElement>('[data-clock]');
+  const text = clock?.querySelector<HTMLElement>('[data-clock-text]');
+  if (clock && text) {
+    const fmt = new Intl.DateTimeFormat('en-US', { timeZone: clock.dataset.tz, hour: 'numeric', minute: '2-digit' });
+    const tick = () => {
+      const now = new Date();
+      text.textContent = `${clock.dataset.place} · ${fmt.format(now)}`;
+      const theme = siteTheme();
+      if (theme) {
+        const night = theme.realAt(now);
+        clock.toggleAttribute('data-night', night);
+        clock.title = `${night ? 'Night' : 'Daytime'} in ${clock.dataset.place}`;
+        // Pages without the room follow the sky from here (the room syncs its own, with its overrides).
+        if (!document.querySelector('[data-room][data-live]')) theme.sync(night);
+      }
+      clock.hidden = false;
+      setTimeout(tick, 60000 - (now.getTime() % 60000) + 50);
+    };
+    tick();
+  }
+</script>
 
 <style>
   .site-footer { margin-top: var(--s-9); padding-bottom: var(--s-7); }
   .inner {
-    border-top: 1px solid var(--rule);
+    border-top: var(--hair) solid var(--hairline);
     padding-top: var(--s-5);
     display: grid;
     grid-template-columns: 1fr;
@@ -69,7 +103,24 @@ const commit = live.latestCommit;
   }
 
   .commit { display: grid; gap: 2px; max-width: 34rem; line-height: 1.45; }
+  .commit-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--s-4); }
+  .commit-body { display: grid; gap: 2px; }
   .commit-label { color: var(--muted); }
+  .commit-meta { font-size: 0.875rem; }
+  /* The desk's clock: a quiet pixel dot, sun-gold by day and moonlit at night, breathing slowly. */
+  .clock { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
+  .clock[hidden] { display: none; }
+  .clock .mono { font-size: 0.875rem; }
+  .clock-dot {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    background: #D9A33A;
+    box-shadow: 0 0 0 2px color-mix(in srgb, #D9A33A 22%, transparent);
+    animation: clock-breathe 3.2s ease-in-out infinite;
+  }
+  .clock[data-night] .clock-dot { background: #AFC0EA; box-shadow: 0 0 0 2px color-mix(in srgb, #AFC0EA 22%, transparent); }
+  @keyframes clock-breathe { 50% { opacity: 0.5; } }
   .commit a { font-size: var(--text-base); padding-block: 10px; margin-block: -7px; }
   .msg { overflow-wrap: anywhere; }
 

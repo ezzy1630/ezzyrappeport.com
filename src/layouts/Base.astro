@@ -1,6 +1,8 @@
 ---
 import '@fontsource-variable/hanken-grotesk/wght.css';
 import '@fontsource-variable/hanken-grotesk/wght-italic.css';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import '@fontsource/ibm-plex-mono/latin-500.css';
 import fontLatin from '@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2?url';
 import '../styles/base.css';
 import SiteFooter from '../components/SiteFooter.astro';
@@ -24,6 +26,7 @@ const ogImage = new URL(image.path, site.url).href;
 const xHandle = '@' + new URL(site.contact.x.href).pathname.replace(/^\//, '');
 // Markdown twin for AI agents (src/pages/index.md.ts, work/[slug].md.ts); the home and project pages have one.
 const path = Astro.url.pathname;
+const { lat, lon } = site.location;
 const markdownAlt = path === '/' ? '/index.md' : /^\/work\/[^/]+\/$/.test(path) ? path.replace(/\/$/, '.md') : undefined;
 ---
 <!doctype html>
@@ -37,7 +40,67 @@ const markdownAlt = path === '/' ? '/index.md' : /^\/work\/[^/]+\/$/.test(path) 
     {noindex && <meta name="robots" content="noindex" />}
 
     <meta name="theme-color" content="#F5F1EA" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="light dark" />
+    <script is:inline define:vars={{ lat, lon }}>
+      /*
+       * Day paper or the night desk, decided before first paint. The default follows the real Santa Cruz
+       * sky (night once the sun is 6° under the horizon, as in src/room/sky.ts). The room's light switch
+       * flips it and is remembered until the real sky catches up (it turns night or day on its own), so
+       * a visitor who switched the lamp off at night gets night again the next evening.
+       * On the home page the room's own sky clock calls sync() with the phase it shows.
+       */
+      (function () {
+        var d = document.documentElement;
+        var KEY = 'lamp';
+        function sunAt(date) {
+          var r = Math.PI / 180, n = date.getTime() / 86400000 + 2440587.5 - 2451545.0;
+          var L = (280.46 + 0.9856474 * n) % 360, g = ((357.528 + 0.9856003 * n) % 360) * r;
+          var lam = (L + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * r, eps = (23.439 - 0.0000004 * n) * r;
+          var dec = Math.asin(Math.sin(eps) * Math.sin(lam)), ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam));
+          var ha = ((((18.697374558 + 24.06570982441908 * n) % 24) * 15 + lon) * r) - ra;
+          return Math.asin(Math.sin(lat * r) * Math.sin(dec) + Math.cos(lat * r) * Math.cos(dec) * Math.cos(ha)) / r;
+        }
+        function realNight(date) { return sunAt(date) < -6; }
+        // Did the real sky turn (night to day or back) between `at` and now? Checked every 20 minutes.
+        function turned(at, real) {
+          var now = Date.now();
+          if (!(at > 0) || now - at > 86400000) return true;
+          for (var x = at; x < now; x += 1200000) if (realNight(new Date(x)) !== real) return true;
+          return false;
+        }
+        function save(v) { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch (e) {} }
+        var t = (window.siteTheme = {
+          real: realNight(new Date()),
+          realAt: realNight,
+          sunAt: sunAt,
+          forced: null,
+          night: false,
+          apply: function (night) {
+            t.night = night;
+            d.setAttribute('data-theme', night ? 'night' : 'day');
+            var m = document.querySelector('meta[name="theme-color"]');
+            if (m) m.setAttribute('content', night ? '#1D1A21' : '#F5F1EA');
+            document.dispatchEvent(new CustomEvent('sitetheme'));
+          },
+          sync: function (real) {
+            t.real = real;
+            if (t.forced && t.forced.real !== real) (t.forced = null), save(null);
+            if ((t.forced ? t.forced.mode === 'night' : real) !== t.night) t.apply(!t.night);
+          },
+          set: function (night) {
+            t.forced = night === t.real ? null : { mode: night ? 'night' : 'day', real: t.real, at: Date.now() };
+            save(t.forced);
+            if (night !== t.night) t.apply(night);
+          },
+        });
+        try {
+          var f = JSON.parse(localStorage.getItem(KEY) || 'null');
+          if (f && (f.mode === 'night' || f.mode === 'day') && f.real === t.real && !turned(f.at, f.real)) t.forced = f;
+          else if (f) save(null);
+        } catch (e) {}
+        t.apply(t.forced ? t.forced.mode === 'night' : t.real);
+      })();
+    </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -73,6 +136,30 @@ const markdownAlt = path === '/' ? '/index.md' : /^\/work\/[^/]+\/$/.test(path) 
     <SiteFooter />
   </body>
 </html>
+
+<script>
+  // Scroll reveal (base.css): arm only what's below the fold right now, and only with motion allowed.
+  // A reload, a back/forward load or a #link restores scroll after this runs, so it can't tell what will be
+  // on screen: those loads skip the reveal rather than blank out content the visitor is already looking at.
+  const nav = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
+  const restoring = nav === 'reload' || nav === 'back_forward' || location.hash !== '';
+  if (!restoring && !matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver(
+      (entries) =>
+        entries.forEach((e) => {
+          if (!e.isIntersecting) return;
+          e.target.classList.replace('reveal-armed', 'reveal-in');
+          io.unobserve(e.target);
+        }),
+      { rootMargin: '0px 0px -6% 0px' },
+    );
+    document.querySelectorAll('[data-reveal]').forEach((el) => {
+      if (el.getBoundingClientRect().top < innerHeight) return;
+      el.classList.add('reveal-armed');
+      io.observe(el);
+    });
+  }
+</script>
 
 <style>
   main:focus { outline: none; }

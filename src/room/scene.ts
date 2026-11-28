@@ -47,6 +47,8 @@ export interface Layout {
   imac: Pt;
   keyboard: Pt;
   lamp: Pt;
+  /** The wall light switch: flips the whole site between day paper and the night desk. */
+  lightSwitch: Pt;
   window: Rect;
   spots: Partial<Record<ObjectId, Spot>>;
   furniture(p: Pix, ox: number, st: SceneState): void;
@@ -83,6 +85,41 @@ export interface SceneState {
   away?: boolean;
   /** When a gull set off across the window (the hidden one: click the glass). */
   gull?: number;
+  /** A tapped object hops: which one and when. */
+  hop?: { id: ObjectId; t0: number };
+  /** When the Mac's screen last switched commits: it blanks for a beat, then types the new one. */
+  screenBlink?: number;
+}
+
+/** The wall switch's size, art px. */
+export const SWITCH = { w: 5, h: 8 } as const;
+
+/** How long a tapped object's hop lasts, ms. */
+export const HOP_MS = 330;
+/** Up three pixels and back, then a one-pixel rebound: a small spring. */
+function hopOffset(st: SceneState, id: ObjectId): number {
+  if (!st.hop || st.hop.id !== id || st.still) return 0;
+  const e = st.t - st.hop.t0;
+  if (e < 0 || e >= HOP_MS) return 0;
+  if (e < 210) return -Math.round(3 * Math.sin((e / 210) * Math.PI));
+  return -Math.round(Math.sin(((e - 210) / (HOP_MS - 210)) * Math.PI));
+}
+
+/** The Mac's screen in core coordinates (the tap target that cycles commits). */
+export function screenRect(L: Layout): Rect {
+  return [L.imac[0] + F.SCREEN.x, L.imac[1] + F.SCREEN.y, F.SCREEN.w, F.SCREEN.h];
+}
+
+/** The wall switch: a paper plate with its toggle up when the lamp is on (the night desk). */
+function lightSwitch(p: Pix, x: number, y: number, on: boolean) {
+  outlineRect(p, x, y, SWITCH.w, SWITCH.h, C.p);
+  p.px(x + 1, y + SWITCH.h - 2, C.P);
+  p.px(x + 3, y + SWITCH.h - 2, C.P);
+  const ty = on ? y + 2 : y + 4;
+  p.rect(x + 2, ty, 1, 2, C.K);
+  p.px(x + 2, on ? ty - 1 : ty + 2, C.k);
+  // A locator light under the toggle while the lamp is on, so the switch can be found in the dark.
+  if (on) p.px(x + 2, y + SWITCH.h - 2, C.L);
 }
 
 /** How long the gull takes to cross the window, in ms. */
@@ -404,6 +441,18 @@ const DRAW: Record<ObjectId, Draw> = {
           if (c === C.y || c === C.Y) p.px(x + xx, y + yy, C.L);
         }
     }
+    // Picked up (a tap, or the mouse arriving): a short burst of sparkles flies off the cup.
+    if (on && !st.still && since < 720) {
+      const k2 = since / 720;
+      const r = 4 + Math.round(k2 * 10);
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2 + 0.4;
+        const px = Math.round(x + 9 + Math.cos(a) * r * 1.2), py = Math.round(y + 7 + Math.sin(a) * r * 0.9);
+        const c = i % 2 ? C.L : C.y;
+        p.px(px, py, c);
+        if (k2 < 0.55) (p.px(px - 1, py, c), p.px(px + 1, py, c), p.px(px, py - 1, c), p.px(px, py + 1, c));
+      }
+    }
     if (on) {
       const tw = st.still ? 1 : Math.floor(since / 160) % 4;
       const sx = x + 16, sy = y - 1;
@@ -678,6 +727,7 @@ function drawScreen(p: Pix, L: Layout, st: SceneState, ox: number) {
     if (st.still || blink(st.t, 900)) p.rect(end + 1, y + 2, 3, 5, C.L);
     return;
   }
+  if (st.screenBlink !== undefined && !st.still && st.t - st.screenBlink < 140) return;
   if (st.commit) {
     // The latest public commit, typed out as he types.
     text(p, '~/' + st.commit.repo, x + 2, y + 2, C.E, x + w - 1);
@@ -741,6 +791,7 @@ export function drawScene(p: Pix, L: Layout, st: SceneState) {
   p.d.fill(0);
   room(p, L.floor, L.ezzy[0] + ox + 20, L.h - L.floor);
   L.furniture(p, ox, st);
+  lightSwitch(p, L.lightSwitch[0] + ox, L.lightSwitch[1], st.phase === 'night');
   for (const id of ORDER) {
     const s = L.spots[id];
     const o = st.objects.get(id);
@@ -749,7 +800,8 @@ export function drawScene(p: Pix, L: Layout, st: SceneState) {
     if (!tf) continue;
     const on = st.active === id ? 1 : 0;
     const since = st.t - st.activeT0;
-    const [dy, sx, sy, dust] = tf;
+    const [dy0, sx, sy, dust] = tf;
+    const dy = dy0 + hopOffset(st, id);
     const [bx, by, bw, bh] = s.box;
     if (sx === 1 && sy === 1) {
       DRAW[id](p, s, st, on, since, s.at[0] + ox, s.at[1] + dy);
@@ -830,6 +882,13 @@ export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | n
         const i = y * W + x;
         if (x >= 0 && x < W && y >= 0 && m[i] === 0) m[i] = 1;
       }
+    // The wall switch catches a little light too: it's the way back to day, so it shouldn't vanish.
+    const [wx0, wy0] = L.lightSwitch;
+    for (let y = wy0 - 1; y < wy0 + SWITCH.h + 1; y++)
+      for (let x = wx0 + ox - 1; x < wx0 + ox + SWITCH.w + 1; x++) {
+        const i = y * W + x;
+        if (x >= 0 && x < W && y >= 0 && m[i] < 2) m[i] = 2;
+      }
     for (const s of Object.values(L.spots)) {
       if (!s?.glow) continue;
       const [bx, by, bw, bh] = s.box;
@@ -861,6 +920,7 @@ const WIDE: Layout = {
   imac: [118, 54],
   keyboard: [112, 82],
   lamp: [136, 27],
+  lightSwitch: [150, 38],
   window: [160, 8, 86, 50],
   cardY: 108,
   spots: {
@@ -927,6 +987,7 @@ const TALL: Layout = {
   imac: [30, 106],
   keyboard: [24, 134],
   lamp: [63, 88],
+  lightSwitch: [108, 60],
   window: [50, 6, 68, 44],
   cardY: 160,
   spots: {

@@ -4,14 +4,14 @@
  * A fixed overlay redraws the room's lit art buffer through a camera that pushes in until the room
  * around the object is exactly the project page's header: a slice of the room at a whole-number scale
  * (src/room/header.ts). Outside the slice the room recedes into paper; inside it, the live room
- * crossfades to the header's own pixels (day palette, the other objects gone). At the end a real element
+ * crossfades to the header's own pixels (day or night palette, the other objects gone). At the end a real element
  * holds the object with the header's `view-transition-name`, and navigation hands off through a
  * cross-document View Transition (or, without one, the next page fades in around the header).
  *
  * Coming back (bfcache restore, or a load that reveals after the room mounted), the same frames run
  * in reverse. Nothing here ever blocks navigation: every failure path still goes to the link.
  */
-import { headerSlice, landing, TALL_MAX_PX, type Slice } from './header.ts';
+import { headerSlice, landing, TALL_MAX_PX, type HeaderPhase, type Slice } from './header.ts';
 import type { ObjectId, Rect } from './scene.ts';
 
 export interface ZoomView {
@@ -24,6 +24,8 @@ export interface ZoomView {
   visible(): readonly [number, number, number, number];
   /** CSS px per art px. */
   scale(): number;
+  /** Which header the page will show: the night desk's or day paper's. */
+  phase(): HeaderPhase;
   /** The core composition's x offset inside the art buffer, art px. */
   ox(): number;
   /** Non-null when the object is in the current layout. (Its coordinates no longer steer the camera.) */
@@ -34,7 +36,9 @@ export interface ZoomView {
   mask(id: ObjectId): HTMLCanvasElement;
 }
 
-const PAPER = '#F5F1EA';
+/** The page's paper (day cream or the night desk's plum), which the room recedes into. Read once per zoom. */
+let PAPER = '#F5F1EA';
+const readPaper = () => getComputedStyle(document.documentElement).getPropertyValue('--paper').trim() || '#F5F1EA';
 const IN_MS = 540;
 const OUT_MS = 560;
 /** Hand-off flags shared with the project page's inline script (src/pages/work/[slug].astro). */
@@ -118,7 +122,8 @@ export function createZoom(v: ZoomView) {
   const vtName = (slug: string) => `sprite-${slug}`;
 
   function build(id: ObjectId, slug: string): Shot {
-    const slice = headerSlice(id, headerMode());
+    PAPER = readPaper();
+    const slice = headerSlice(id, headerMode(), v.phase());
     const wrap = document.createElement('div');
     wrap.className = 'room-zoom';
     wrap.setAttribute('aria-hidden', 'true');
