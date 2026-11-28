@@ -24,7 +24,7 @@ export const site = {
     { label: 'X', href: 'https://x.com/ezzy1630' },
     { label: 'GitHub', href: 'https://github.com/ezzy1630' },
     { label: 'LinkedIn', href: 'https://www.linkedin.com/in/ezzy-rappeport' },
-    // TODO(ezzy): résumé. The only current one (Jul 2026) predates Unruly and contains a phone number.
+    // No résumé link at launch (Ezzy, Sat 28 Nov 2026): LinkedIn covers it. The Jul 2026 one predates Unruly and has a phone number.
   ],
   /** Real place the room's window shows; drives time of day and weather. */
   location: { label: 'Santa Cruz, CA', lat: 36.9741, lon: -122.0308, timeZone: 'America/Los_Angeles' },

@@ -19,6 +19,7 @@ images:
   - src: "../../assets/projects/caveira/terminal-findings.png"
     alt: "The end of the same Caveira run: it confirms the overflow with AddressSanitizer, lists each bug with how a client would trigger it, and offers to apply the fix. Worked for 39 seconds, 2 tool calls."
     caption: "The end of the same run. It built and ran the server with AddressSanitizer to confirm the overflow, then summed up each bug."
+draftBody: false
 ---
 
 One Go agent runtime sits behind a terminal app, a desktop app for Mac and Windows, and an iPhone app, with the billing site and model proxy in the same repo. Releases go out almost daily.

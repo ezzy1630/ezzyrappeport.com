@@ -17,6 +17,7 @@ images:
     alt: "Etch workbench turning a plain-English hardware request into a design spec"
   - src: "../../assets/projects/etch/correctness-ranking.webp"
     alt: "Etch ranking candidate designs by correctness before area"
+draftBody: false
 ---
 
 A design that fails simulation or formal verification can't win on area or timing. Every run keeps the commands, logs, counterexamples and a proof dossier, so you can see why a design was trusted or thrown out.

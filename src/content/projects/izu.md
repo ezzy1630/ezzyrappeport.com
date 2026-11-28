@@ -18,7 +18,7 @@ images:
   - src: "../../assets/projects/izu/land-excerpt.png"
     alt: "Terminal excerpt: izu refuses to land the agent's change because its check failed on the merged code, and izu log main still shows Add banner; after the change is redone on the latest main, the same land command reports Landed main"
     caption: "Excerpt of real output from izu (commit 1c2b328). First, a land is blocked because the check failed on the merged code, so main stays at Add banner. Then, redone on the latest main, the same check passes and it lands. ⋮ marks skipped lines; long lines wrap."
-draftBody: true
+draftBody: false
 ---
 
 When many agents edit one repository at the same time, Git leaves the hard parts to you: worktrees to set up, stashes to remember, and tests that ran on each branch but never on the code that actually lands. Two changes can each pass and still break main once they're merged.

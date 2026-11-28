@@ -19,6 +19,7 @@ icon: "../../assets/projects/downright/icon.png"
 images:
   - src: "../../assets/projects/downright/showcase.png"
     alt: "Downright showing a rendered Markdown document on macOS"
+draftBody: false
 ---
 
 Downright opens Markdown files like real Mac documents: Finder previews, Quick Look, themes, and an editor built on TextKit 2 instead of a web view. It never rewrites the bytes of your file behind your back.

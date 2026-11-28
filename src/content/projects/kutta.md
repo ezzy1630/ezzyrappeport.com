@@ -18,6 +18,7 @@ images:
   - src: "../../assets/projects/kutta/windsor-run.png"
     alt: "Kutta workbench showing the pressure field around the Windsor body"
     caption: "The Windsor body, a standard automotive test shape."
+draftBody: false
 ---
 
 Kutta reads the same Fluent cases engineers already use, runs the k-ω SST turbulence model, meshes straight from CAD with rotating wheels and a rolling road, and has its own desktop workbench. One set of kernels runs on CUDA, Metal and a CPU reference.

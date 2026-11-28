@@ -26,6 +26,7 @@ images:
     alt: "Justin, Ezzy and George smiling at their laptops in a lecture hall during the hackathon"
   - src: "../../assets/projects/monkeyclaw/architecture.svg"
     alt: "MonkeyClaw architecture: attack, judge, reproduce, patch and verify stages"
+draftBody: false
 ---
 
 It runs a loop with no human in it: attack, judge the finding, reproduce it, patch it, then check that the defense actually fired an alert. A blocked exploit isn't the same as a reliable defense, so a fix only counts if the attack failed and the runtime clearly noticed it.
