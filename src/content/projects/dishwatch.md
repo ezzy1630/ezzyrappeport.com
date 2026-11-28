@@ -13,9 +13,9 @@ links:
   - { label: "GitHub", href: "https://github.com/ezzy1630/WashDishes" }
 icon: "../../assets/projects/dishwatch/icon.png"
 images:
-  - src: "../../assets/projects/dishwatch/detections.webp"
-    alt: "A real kitchen camera frame looking down at the sink, dish rack and island, with the detector's boxes and confidence scores drawn on bowls, cups, pots and a few things that aren't dishes"
-    caption: "A real frame from the kitchen camera (Tuesday, Nov 24, 9:44 AM), cropped, with the detections Dish Watch logged for that moment drawn on it. The numbers are model confidence. Wrong guesses are left in, like the blender jar and two windowsill bottles it calls cups."
+  - src: "../../assets/projects/dishwatch/live-view.webp"
+    alt: "Dish Watch's Live view: a real kitchen camera frame of the sink and dish racks, with the kitchen areas outlined, the detected bowl, pans and cup labeled, and a footer reading 6 dishes still out, oldest first seen 2d 22h ago"
+    caption: "Dish Watch's Live view around a real kitchen camera frame from Saturday, Nov 28, 9:34 AM, digitally tidied: a baking tray, the pans in the sink and a blender jar were removed. The detections and the still-out count are what Dish Watch logged at that moment; the areas are the ones it uses now. Two of the six dishes it counted are spice jars."
 draftBody: false
 ---
 
