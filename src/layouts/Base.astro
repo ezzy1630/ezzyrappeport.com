@@ -5,6 +5,7 @@ import fontLatin from '@fontsource-variable/hanken-grotesk/files/hanken-grotesk-
 import '../styles/base.css';
 import SiteFooter from '../components/SiteFooter.astro';
 import { site } from '../data/site';
+import { homeImage, type ShareImage } from '../og/cards';
 
 interface Props {
   /** Page title without the site name; omit on the home page. */
@@ -12,13 +13,14 @@ interface Props {
   description: string;
   noindex?: boolean;
   type?: 'website' | 'article';
+  /** Link-preview card (1200×630, built in src/pages/og/). Defaults to the home card. */
+  image?: ShareImage;
 }
-const { title, description, noindex = false, type = 'website' } = Astro.props;
+const { title, description, noindex = false, type = 'website', image = homeImage } = Astro.props;
 
 const fullTitle = title ? `${title} · ${site.name}` : site.name;
 const canonical = new URL(Astro.url.pathname, site.url).href;
-// TODO(ezzy): placeholder share image. Replace with a real one (the room at 1200×630) before launch.
-const ogImage = new URL('/og-default.png', site.url).href;
+const ogImage = new URL(image.path, site.url).href;
 const xHandle = '@' + new URL(site.contact.primary.href).pathname.replace(/^\//, '');
 ---
 <!doctype html>
@@ -45,15 +47,17 @@ const xHandle = '@' + new URL(site.contact.primary.href).pathname.replace(/^\//,
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={ogImage} />
+    <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content={site.name} />
+    <meta property="og:image:alt" content={image.alt} />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:site" content={xHandle} />
     <meta name="twitter:creator" content={xHandle} />
     <meta name="twitter:title" content={fullTitle} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
+    <meta name="twitter:image:alt" content={image.alt} />
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>

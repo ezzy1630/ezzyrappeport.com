@@ -10,6 +10,7 @@ import { site } from '../../data/site';
 import { getLiveData } from '../../data/live';
 import { getRoomProjects, projectHref, spriteOf, type Project } from '../../lib/projects';
 import { smart, joinNames, monthYear, displayUrl } from '../../lib/text';
+import { projectImage } from '../../og/cards';
 
 export const getStaticPaths = (async () => {
   const work = await getRoomProjects();
@@ -44,7 +45,7 @@ const meta: { label: string; value: string }[] = [
   { label: 'Started', value: monthYear(d.since) },
 ];
 ---
-<Base title={d.name} description={d.oneLiner} type="article">
+<Base title={d.name} description={d.oneLiner} type="article" image={projectImage(project)}>
   <nav slot="before-main" class="page topbar" aria-label="Site">
     <a class="home-link" href="/">
       <PixelIcon name="arrow-left" />
