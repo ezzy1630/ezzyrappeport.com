@@ -33,7 +33,7 @@ export function toRoomProject(p: Project): RoomProject {
 }
 
 /** Also-tier projects the room draws as small props. Each must match a prop id in src/room/scene.ts. */
-const ROOM_PROPS = new Set(['flowe', 'coops', 'mathpilot']);
+const ROOM_PROPS = new Set(['flowe', 'mathpilot', 'argyph']);
 
 export function toRoomProp(p: Project): RoomProject | undefined {
   if (!ROOM_PROPS.has(p.id)) return undefined;
