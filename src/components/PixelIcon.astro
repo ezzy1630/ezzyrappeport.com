@@ -27,6 +27,7 @@ rows.forEach((row, y) => [...row].forEach((c, x) => c === '#' && rects.push({ x,
 ---
 <svg
   class:list={['pixel-icon', className]}
+  data-dir={name === 'arrow-left' ? 'left' : name === 'arrow-right' ? 'right' : undefined}
   width={w * scale}
   height={h * scale}
   viewBox={`0 0 ${w} ${h}`}

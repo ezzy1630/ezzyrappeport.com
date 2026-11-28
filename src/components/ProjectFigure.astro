@@ -1,7 +1,11 @@
 ---
 /**
  * One project image: responsive AVIF/WebP via astro:assets, framed, tap to open full size.
- * Very wide images bleed to the screen edges on phones; tall ones are height-capped and centered.
+ *
+ * The frame is a print laid on the paper: a thin ink edge, small corners and a hard offset shadow,
+ * the same family as the paper tags. On phones, photos and screenshots run edge to edge.
+ * Shapes: wide (most), very wide (short strips), tall (height-capped, centered, never edge to edge),
+ * and diagram (SVG: on phones it keeps a readable width and scrolls sideways).
  */
 import type { ImageMetadata } from 'astro';
 import { Picture, Image, getImage } from 'astro:assets';
@@ -9,41 +13,42 @@ import { Picture, Image, getImage } from 'astro:assets';
 interface Props { src: ImageMetadata; alt: string; caption?: string | undefined }
 const { src, alt, caption } = Astro.props;
 
-const ratio = src.width / src.height;
-const shape = ratio >= 2.2 ? 'very-wide' : ratio < 0.9 ? 'tall' : 'wide';
 const isSvg = src.format === 'svg';
+const ratio = src.width / src.height;
+const shape = isSvg ? 'diagram' : ratio >= 2.2 ? 'very-wide' : ratio < 0.9 ? 'tall' : 'wide';
 
 const widths = [480, 720, 960, 1280, 1600, 2048].filter((w) => w < src.width).concat(Math.min(src.width, 2560));
-// Wide column on desktop (64rem), full width minus gutters below that.
-const sizes = '(min-width: 68rem) 64rem, calc(100vw - 2.5rem)';
+// Wide column on desktop (64rem), the full screen width on phones, the page minus gutters between.
+const sizes = '(min-width: 68rem) 64rem, (min-width: 48rem) calc(100vw - 4rem), 100vw';
 const full = isSvg ? src.src : (await getImage({ src, width: Math.min(src.width, 2560), format: 'webp' })).src;
 ---
 <figure class:list={['figure', shape]}>
-  <a class="frame" href={full} aria-label={`${alt} (open full size)`}>
-    {isSvg ? (
-      <Image src={src} alt={alt} />
-    ) : (
-      <Picture src={src} alt={alt} widths={widths} sizes={sizes} formats={['avif', 'webp']} fallbackFormat="webp" />
-    )}
-  </a>
+  <div class="scroll">
+    <a class="frame" href={full} aria-label={`${alt} (open full size)`}>
+      {isSvg ? (
+        <Image src={src} alt={alt} />
+      ) : (
+        <Picture src={src} alt={alt} widths={widths} sizes={sizes} formats={['avif', 'webp']} fallbackFormat="webp" />
+      )}
+    </a>
+  </div>
   {caption && <figcaption>{caption}</figcaption>}
 </figure>
 
 <style>
-  .figure { margin: 0; }
+  .figure { margin: 0; min-width: 0; }
   .frame {
     display: block;
-    border-radius: var(--radius);
     overflow: hidden;
     background: var(--paper-deep);
-    box-shadow:
-      0 0 0 1px rgb(36 33 43 / 0.1),
-      0 1px 2px rgb(36 33 43 / 0.06),
-      0 14px 32px -18px rgb(36 33 43 / 0.4);
+    border: 1px solid rgb(36 33 43 / 0.22);
+    border-radius: var(--radius-frame);
+    box-shadow: 4px 4px 0 var(--rule-deep);
     cursor: zoom-in;
   }
   .frame :global(img) { width: 100%; height: auto; }
-  .frame:focus-visible { outline-offset: 4px; border-radius: var(--radius); }
+  .frame:focus-visible { outline-offset: 4px; }
+  .diagram .frame { background: #fff; }
 
   figcaption {
     margin-top: var(--s-3);
@@ -58,10 +63,23 @@ const full = isSvg ? src.src : (await getImage({ src, width: Math.min(src.width,
   .tall .frame :global(img) { width: auto; max-height: min(80svh, 56rem); }
   .tall figcaption { margin-inline: auto; text-align: center; }
 
-  /* Very wide on phones: use every pixel of the screen width. */
+  /* Phones: photos and screenshots use the whole screen width; the frame becomes two hairlines. */
   @media (max-width: 47.99rem) {
-    .very-wide { margin-inline: calc(-1 * var(--gutter)); }
-    .very-wide .frame { border-radius: 0; box-shadow: 0 0 0 1px rgb(36 33 43 / 0.08); }
-    .very-wide figcaption { padding-inline: var(--gutter); }
+    .wide, .very-wide, .diagram { margin-inline: calc(-1 * var(--gutter)); }
+    .wide .frame, .very-wide .frame {
+      border-inline: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
+    .wide figcaption, .very-wide figcaption, .diagram figcaption { padding-inline: var(--gutter); }
+
+    /* A diagram shrunk to the phone is unreadable: keep it at a reading width and let it scroll. */
+    .diagram .scroll {
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      padding: 0 var(--gutter) 8px;
+      scrollbar-width: thin;
+    }
+    .diagram .frame { width: 50rem; max-width: none; }
   }
 </style>

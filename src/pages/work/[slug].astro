@@ -10,7 +10,7 @@ import StageTag from '../../components/StageTag.astro';
 import { site } from '../../data/site';
 import { getLiveData } from '../../data/live';
 import { getRoomProjects, projectHref, spriteOf, type Project } from '../../lib/projects';
-import { smart, joinNames, monthYear, displayUrl } from '../../lib/text';
+import { smart, monthYear, displayUrl } from '../../lib/text';
 import { projectImage } from '../../og/cards';
 
 export const getStaticPaths = (async () => {
@@ -39,16 +39,15 @@ const facts = d.facts.map((f) =>
     : f,
 );
 
-const meta: { label: string; value: string }[] = [
-  ...(d.role ? [{ label: 'Role', value: d.role }] : []),
-  ...(d.credits.length ? [{ label: 'With', value: joinNames(d.credits) }] : []),
-  ...(d.status ? [{ label: 'Status', value: d.status }] : []),
-  { label: 'Started', value: monthYear(d.since) },
-];
+// The byline: who made it and when, in one calm line ("Team project with Justin Lee and George Gong · May 2026").
+// Names are split out so a line never breaks inside one.
+const credits = d.credits.map((name, i) => ({ name, sep: i === 0 ? '' : i === d.credits.length - 1 ? ' and ' : ', ' }));
+const lead = d.role ? (credits.length ? `${d.role} with ` : d.role) : credits.length ? 'With ' : undefined;
+const started = d.since.toISOString().slice(0, 7);
 ---
 <Base title={d.name} description={d.oneLiner} type="article" image={projectImage(project)}>
   <nav slot="before-main" class="page topbar" aria-label="Site">
-    <a class="home-link" href="/">
+    <a class="home-link link-nav" href="/">
       <PixelIcon name="arrow-left" />
       <span>{site.name}</span>
     </a>
@@ -66,6 +65,19 @@ const meta: { label: string; value: string }[] = [
       <p class="lede">{smart(d.oneLiner)}</p>
     </header>
 
+    <div class="meta">
+      <p class="byline">
+        {lead && (
+          <>
+            <span class="who">{smart(lead)}{credits.map((c) => <>{c.sep}<span class="name">{c.name}</span></>)}</span>
+            <span class="dot" aria-hidden="true"> · </span>
+          </>
+        )}
+        <time datetime={started}>{monthYear(d.since)}</time>
+      </p>
+      {d.status && <p class="status">{smart(d.status)}</p>}
+    </div>
+
     {facts.length > 0 && (
       <dl class="stats">
         {facts.map((f) => (
@@ -77,20 +89,9 @@ const meta: { label: string; value: string }[] = [
       </dl>
     )}
 
-    <dl class="meta">
-      {meta.map((m) => (
-        <div class="meta-row">
-          <dt>{m.label}</dt>
-          <dd>{smart(m.value)}</dd>
-        </div>
-      ))}
-      {d.stack.length > 0 && (
-        <div class="meta-row">
-          <dt>Stack</dt>
-          <dd>{d.stack.join(', ')}</dd>
-        </div>
-      )}
-    </dl>
+    {d.stack.length > 0 && (
+      <p class="stack"><span class="visually-hidden">Built with </span>{d.stack.map((t, i) => <>{i > 0 && <span class="dot" aria-hidden="true"> · </span>}<span class="stack-item">{t}</span></>)}</p>
+    )}
 
     {(d.images.length > 0 || d.todo.length > 0) && (
       <div class="media wide">
@@ -101,7 +102,7 @@ const meta: { label: string; value: string }[] = [
 
     {hasBody && (
       <div class:list={['prose', { draft: d.draftBody }]}>
-        {d.draftBody && <p class="draft-mark" aria-label="Draft wording, not yet approved">Draft wording</p>}
+        {d.draftBody && <p class="draft-mark"><span class="paper-tag">Draft wording</span><span class="visually-hidden">, not yet approved</span></p>}
         <Content />
       </div>
     )}
@@ -110,7 +111,7 @@ const meta: { label: string; value: string }[] = [
       <ul class="links" role="list" aria-label="Links">
         {d.links.map((l) => (
           <li>
-            <a href={l.href}>
+            <a class="link-row" href={l.href}>
               <span class="link-label">{l.label}</span>
               <span class="link-url">{displayUrl(l.href).toLowerCase() !== l.label.toLowerCase() && displayUrl(l.href)}</span>
               <PixelIcon name="arrow-out" />
@@ -120,38 +121,32 @@ const meta: { label: string; value: string }[] = [
       </ul>
     )}
 
-    <nav class="pager wide" aria-label="More work">
-      <a class="pager-link prev" href={projectHref(prev)} rel="prev">
-        <span class="pager-dir"><PixelIcon name="arrow-left" /> Previous</span>
-        <span class="pager-name"><Sprite id={spriteOf(prev)} scale={2} />{prev.data.name}</span>
+    <nav class="shelf" aria-label="More work">
+      <a class="shelf-item prev" href={projectHref(prev)} rel="prev">
+        <span class="shelf-sprite"><Sprite id={spriteOf(prev)} scale={3} /></span>
+        <span class="shelf-label">
+          <span class="shelf-dir"><PixelIcon name="arrow-left" />Previous</span>
+          <span class="shelf-name">{prev.data.name}</span>
+        </span>
       </a>
-      <a class="pager-link next" href={projectHref(next)} rel="next">
-        <span class="pager-dir">Next <PixelIcon name="arrow-right" /></span>
-        <span class="pager-name">{next.data.name}<Sprite id={spriteOf(next)} scale={2} /></span>
+      <a class="shelf-item next" href={projectHref(next)} rel="next">
+        <span class="shelf-sprite"><Sprite id={spriteOf(next)} scale={3} /></span>
+        <span class="shelf-label">
+          <span class="shelf-dir">Next<PixelIcon name="arrow-right" /></span>
+          <span class="shelf-name">{next.data.name}</span>
+        </span>
       </a>
     </nav>
 
     <p class="back">
-      <a href="/"><PixelIcon name="arrow-left" /> Back to the desk</a>
+      <a class="link-nav" href="/"><PixelIcon name="arrow-left" /> Back to the desk</a>
     </p>
   </article>
 </Base>
 
 <style>
   .topbar { padding-top: var(--s-3); }
-  .home-link {
-    justify-self: start;
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s-2);
-    min-height: var(--tap);
-    padding-right: var(--s-3);
-    color: var(--muted);
-    text-decoration: none;
-    font-size: var(--text-sm);
-    font-weight: 560;
-  }
-  .home-link:hover { color: var(--ink); }
+  .home-link { justify-self: start; }
 
   .project { padding-top: var(--s-6); }
 
@@ -167,7 +162,15 @@ const meta: { label: string; value: string }[] = [
     color: var(--ink-soft);
   }
 
-  /* Numbers first, set large in tabular figures */
+  /* Byline and status: two calm lines under the one-liner. */
+  .meta { margin-top: var(--s-5); display: grid; gap: var(--s-1); line-height: 1.5; }
+  .byline { color: var(--muted); }
+  .who { color: var(--ink); font-weight: 560; }
+  .name { white-space: nowrap; }
+  .status { color: var(--ink-soft); }
+  .dot { color: var(--muted); }
+
+  /* The one bold moment: numbers, set large in tabular figures. */
   .stats {
     margin-top: var(--s-6);
     display: flex;
@@ -175,20 +178,13 @@ const meta: { label: string; value: string }[] = [
     gap: var(--s-4) var(--s-7);
   }
   .stat { display: flex; flex-direction: column-reverse; gap: 2px; }
-  .stat dd { font-size: 1.75rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; color: var(--ink); }
-  .stat dt { font-size: var(--text-sm); color: var(--muted); padding: 0; }
+  .stat dd { margin: 0; font-size: 1.75rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; color: var(--ink); }
+  .stat dt { font-size: var(--text-sm); color: var(--muted); }
 
-  /* Meta: a quiet spec sheet */
-  .meta { margin-top: var(--s-6); border-top: 1px solid var(--rule); }
-  .meta-row {
-    display: grid;
-    grid-template-columns: 6.5rem 1fr;
-    gap: var(--s-4);
-    padding-block: var(--s-3);
-    border-bottom: 1px solid var(--rule);
-  }
-  dt { font-size: var(--text-sm); color: var(--muted); padding-top: 0.1rem; }
-  dd { margin: 0; color: var(--ink); }
+  /* Stack: small print. */
+  .stack { margin-top: var(--s-5); font-size: var(--text-sm); color: var(--muted); line-height: 1.5; }
+  .stats + .stack { margin-top: var(--s-5); }
+  .stack-item { white-space: nowrap; }
 
   /* Images span the wide column on desktop */
   .media { margin-top: var(--s-7); display: grid; gap: var(--s-7); }
@@ -197,66 +193,94 @@ const meta: { label: string; value: string }[] = [
   .prose { margin-top: var(--s-7); color: var(--ink-soft); }
   .prose :global(p + p) { margin-top: var(--s-4); }
   .prose :global(a) { overflow-wrap: anywhere; }
-  .draft {
-    position: relative;
-    padding-left: var(--s-4);
-    border-left: 3px solid var(--tag-edge);
-  }
-  .draft-mark {
-    display: inline-block;
-    margin-bottom: var(--s-3);
-    padding: 1px var(--s-2);
-    font-size: var(--text-sm);
-    font-weight: 650;
-    color: var(--tag-ink);
-    background: var(--tag);
-    border-radius: 4px;
-  }
+  /* Draft wording: the text hangs off a pale rule, labelled with a paper tag. */
+  .draft { padding-left: var(--s-5); border-left: 2px solid var(--tag-edge); }
+  .draft-mark { margin-bottom: var(--s-4); line-height: 1; }
+  .draft-mark .paper-tag { --fill: var(--tag); }
 
-  /* Links */
-  .links { list-style: none; padding: 0; margin-top: var(--s-6); border-top: 1px solid var(--rule); }
+  /* Links: quiet rows; the label inks its underline on hover. */
+  .links { list-style: none; padding: 0; margin-top: var(--s-7); border-top: 1px solid var(--rule); }
   .links li { border-bottom: 1px solid var(--rule); }
-  .links a {
+  .link-row {
     display: flex;
     align-items: center;
     gap: var(--s-3);
     min-height: 3.25rem;
+    color: var(--ink);
     text-decoration: none;
   }
-  .link-label { font-weight: 620; }
+  .link-row:focus-visible { outline-offset: -2px; }
+  .link-label { font-weight: 620; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.22em; text-decoration-color: transparent; transition: text-decoration-color 120ms ease; }
   .link-url { color: var(--muted); font-size: var(--text-sm); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-  .links a:hover .link-label { text-decoration: underline; text-underline-offset: 0.22em; }
+  .link-row :global(.pixel-icon) { color: var(--muted); margin-left: auto; transition: color 120ms ease, transform 160ms ease; }
+  .link-row:hover { color: var(--ink); }
+  .link-row:hover .link-label { text-decoration-color: currentColor; }
+  .link-row:hover :global(.pixel-icon) { color: var(--ink); transform: translate(2px, -2px); }
 
-  /* Previous / next */
-  .pager {
+  /*
+   * Previous / next: the neighbors stand on a strip of desk edge, drawn at the sprites' own pixel scale (3px).
+   * Each project is one link: sprite, direction and name.
+   */
+  .shelf {
+    --px: 3px;
+    --stand: 84px; /* room for the tallest sprite (26 px tall at 3x) and a hop */
+    position: relative;
     margin-top: var(--s-8);
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: var(--s-3);
+    column-gap: var(--s-4);
   }
-  .pager-link {
+  .shelf::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: var(--stand);
+    height: calc(var(--px) * 4);
+    background: linear-gradient(#2b2130 0 25%, #ebb97c 0 50%, #c7864f 0 75%, #2b2130 0);
+    box-shadow: 0 var(--px) 0 var(--rule-deep);
+    pointer-events: none;
+  }
+  .shelf-item {
     display: grid;
-    gap: var(--s-2);
-    align-content: start;
-    padding: var(--s-4);
-    border: 1px solid var(--rule);
-    border-radius: var(--radius);
+    grid-template-rows: var(--stand) auto;
+    min-width: 0;
     color: var(--ink);
     text-decoration: none;
-    transition: background-color 140ms ease, border-color 140ms ease;
   }
-  .pager-link:hover { background: var(--paper-deep); border-color: var(--paper-deep); color: var(--ink); }
-  .next { text-align: right; justify-items: end; }
-  .pager-dir { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--text-sm); color: var(--muted); }
-  .pager-name { display: inline-flex; align-items: center; gap: var(--s-3); font-weight: 620; font-size: 1.125rem; }
-  .pager-name :global(svg) { color: var(--muted); flex: none; }
+  .shelf-item.prev { justify-self: start; justify-items: start; text-align: left; }
+  .shelf-item.next { justify-self: end; justify-items: end; text-align: right; }
+  .shelf-item.next .shelf-label { justify-items: end; }
+  .shelf-sprite { display: flex; align-items: flex-end; }
+  .shelf-sprite :global(svg) { transition: transform 160ms cubic-bezier(0.3, 1.6, 0.5, 1); }
+  .shelf-item:hover .shelf-sprite :global(svg) { transform: translateY(calc(var(--px) * -2)); }
+  .shelf-label {
+    display: grid;
+    gap: 2px;
+    padding-top: calc(var(--px) * 5 + var(--s-3));
+  }
+  .shelf-dir { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--text-sm); font-weight: 560; color: var(--muted); }
+  .shelf-dir :global(.pixel-icon) { transition: transform 160ms ease; }
+  .prev:hover .shelf-dir :global(.pixel-icon) { transform: translateX(-3px); }
+  .next:hover .shelf-dir :global(.pixel-icon) { transform: translateX(3px); }
+  .shelf-name {
+    font-size: 1.125rem;
+    font-weight: 620;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.22em;
+    text-decoration-color: var(--rule-deep);
+    transition: text-decoration-color 120ms ease;
+  }
+  .shelf-item:hover .shelf-name { text-decoration-color: currentColor; }
+  .shelf-item:hover .shelf-dir { color: var(--ink); }
+  .shelf-item:focus-visible { outline-offset: 6px; }
 
-  .back { margin-top: var(--s-5); }
-  .back a { display: inline-flex; align-items: center; gap: var(--s-2); min-height: var(--tap); font-weight: 600; }
+  .back { margin-top: var(--s-6); }
 
   @media (min-width: 48rem) {
     .project { padding-top: var(--s-7); }
-    .meta-row { grid-template-columns: 8rem 1fr; }
-    .pager-link { padding: var(--s-5); }
   }
 </style>
