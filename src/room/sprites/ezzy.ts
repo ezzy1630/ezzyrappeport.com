@@ -327,3 +327,5 @@ function stack(head: Sprite, shoulders: Sprite): Sprite {
 
 /** A small bust for the site footer and anywhere else a tiny Ezzy is needed. */
 export const BUST = stack(LOOKS[DEFAULT_LOOK].front, dressed(DEFAULT_OUTFIT, DEFAULT_COLOR).shoulders);
+/** The bust mid-blink: the footer swaps its eye pixels in for a moment every few seconds. */
+export const BUST_BLINK = stack(LOOKS[DEFAULT_LOOK].blink.front, dressed(DEFAULT_OUTFIT, DEFAULT_COLOR).shoulders);

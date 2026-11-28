@@ -3,7 +3,7 @@
  * One room sprite as crisp static SVG, no JS. Pages use it for pixel accents:
  * <Sprite id="kutta" scale={4} label="Kutta" />. Ids: every room object, the also-tier props, and 'ezzy'.
  */
-import { spriteFor } from '../../room/sprites/index';
+import { blinkFor, spriteFor } from '../../room/sprites/index';
 import { hexOf } from '../../room/palette';
 
 interface Props {
@@ -16,15 +16,17 @@ const s = Math.max(1, Math.round(scale));
 const sprite = spriteFor(id);
 if (!sprite) console.warn(`[Sprite] unknown sprite id "${id}"`);
 
-// One rect per horizontal run of a color, grouped by color.
-const runs = new Map<number, string[]>();
-if (sprite) {
-  for (let y = 0; y < sprite.h; y++) {
+/** One path per color: a rect per horizontal run, over the pixels `keep` lets through. */
+function pathsOf(sp: typeof sprite, keep: (i: number) => boolean = () => true) {
+  const runs = new Map<number, string[]>();
+  if (!sp) return [];
+  for (let y = 0; y < sp.h; y++) {
     let x = 0;
-    while (x < sprite.w) {
-      const c = sprite.d[y * sprite.w + x];
+    while (x < sp.w) {
+      const i = y * sp.w + x;
+      const c = keep(i) ? sp.d[i] : 0;
       let e = x + 1;
-      while (e < sprite.w && sprite.d[y * sprite.w + e] === c) e++;
+      while (e < sp.w && (keep(y * sp.w + e) ? sp.d[y * sp.w + e] : 0) === c) e++;
       if (c) {
         const list = runs.get(c) ?? [];
         list.push(`M${x} ${y}h${e - x}v1h${x - e}z`);
@@ -33,8 +35,12 @@ if (sprite) {
       x = e;
     }
   }
+  return [...runs.entries()].map(([c, d]) => ({ fill: hexOf(c), d: d.join('') }));
 }
-const paths = [...runs.entries()].map(([c, d]) => ({ fill: hexOf(c), d: d.join('') }));
+const paths = pathsOf(sprite);
+// A blink frame goes on top as just the pixels that change, shown for a moment every few seconds (CSS).
+const shut = blinkFor(id);
+const blinkPaths = sprite && shut ? pathsOf(shut, (i) => shut.d[i] !== sprite.d[i]) : [];
 ---
 
 {
@@ -52,6 +58,20 @@ const paths = [...runs.entries()].map(([c, d]) => ({ fill: hexOf(c), d: d.join('
       xmlns="http://www.w3.org/2000/svg"
     >
       {paths.map((p) => <path fill={p.fill} d={p.d} />)}
+      {blinkPaths.length > 0 && <g class="blink">{blinkPaths.map((p) => <path fill={p.fill} d={p.d} />)}</g>}
     </svg>
   )
 }
+
+<style>
+  /* About 120ms shut every 5.2s, like the room. Not at all with reduced motion. */
+  .blink { opacity: 0; }
+  @media (prefers-reduced-motion: no-preference) {
+    .blink { animation: sprite-blink 5.2s linear infinite 1.8s; }
+  }
+  @keyframes sprite-blink {
+    0%, 97.6% { opacity: 0; }
+    97.7%, 99.9% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+</style>

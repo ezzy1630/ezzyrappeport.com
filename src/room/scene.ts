@@ -5,7 +5,7 @@
 import { Pix, type Sprite } from './gfx.ts';
 import { C, LIGHT, type Phase } from './palette.ts';
 import { text, wrap } from './font.ts';
-import type { Weather } from './sky.ts';
+import { PHASE_SUN, type Sun, type Weather } from './sky.ts';
 import * as E from './sprites/ezzy.ts';
 import * as O from './sprites/objects.ts';
 import * as F from './sprites/furniture.ts';
@@ -61,6 +61,8 @@ export type EzzyPose = 'type' | 'glance' | 'wave';
 export interface SceneState {
   t: number;
   phase: Phase;
+  /** The real sun (or a stand-in for the phase): moves the sun across the window and the sunbeam across the floor. */
+  sun: Sun;
   weather: Weather | null;
   /** Objects on the desk right now, with their appear/disappear animation start time. */
   objects: Map<ObjectId, { in: boolean; t0: number }>;
@@ -69,7 +71,11 @@ export interface SceneState {
   /** When `active` last changed, for one-shot reactions. */
   activeT0: number;
   ezzy: EzzyPose;
-  /** Which head he wears (they differ in the hair); the room lab switches it with ?ezzy=a|b|c. */
+  /** Where his eyes go: toward a hovered object, or out the window at sunset. Unset is straight ahead. */
+  gaze?: 'left' | 'right';
+  /** Mid-yawn (late at night). */
+  yawn?: boolean;
+  /** Which head he wears (they differ in the hair); the room lab switches it with ?ezzy=a|b|c|d. */
   look: E.Look;
   /** What he wears; the room lab switches it with ?outfit=hoodie|polo&color=forest|cobalt|cream. */
   outfit: E.OutfitName;
@@ -127,7 +133,7 @@ export const GULL_MS = 2600;
 
 export function staticState(phase: Phase = 'day', ids: ObjectId[] = []): SceneState {
   return {
-    t: 0, phase, weather: null, active: null, activeT0: 0, ezzy: 'type', look: E.DEFAULT_LOOK, outfit: E.DEFAULT_OUTFIT, color: E.DEFAULT_COLOR, typing: false,
+    t: 0, phase, sun: PHASE_SUN[phase], weather: null, active: null, activeT0: 0, ezzy: 'type', look: E.DEFAULT_LOOK, outfit: E.DEFAULT_OUTFIT, color: E.DEFAULT_COLOR, typing: false,
     commit: null, typed: 0, stars: false, still: true,
     objects: new Map(ids.map((id) => [id, { in: true, t0: -1e9 }])),
   };
@@ -255,45 +261,67 @@ function drawGull(p: Pix, gx: number, gy: number, gw: number, hz: number, e: num
 }
 
 function drawView(p: Pix, gx: number, gy: number, gw: number, gh: number, st: SceneState) {
-  const { phase, weather, t } = st;
+  const { phase, weather, t, sun } = st;
   const hz = gy + Math.round(gh * 0.56);
   const night = phase === 'night';
-  const dusk = phase === 'dusk';
+  const am = sun.az < 180;
+  // The sky's stage, from the real sun: night, blue hour, golden hour, soft light, day.
+  const el = sun.el;
+  const golden = el >= -3 && el < 4;
   const grey = weather === 'rain' || weather === 'fog';
   // Sky in hard bands; no dithering.
-  const bands: number[] = night
+  const bands: number[] = el < -8
     ? [C.D, C.D, C.D, C.B]
-    : dusk
-      ? grey ? [C.K, C.K, C.V, C.V] : [C.B, C.q, C.y, C.r]
-      : phase === 'morning'
-        ? grey ? [C.m, C.m, C.P, C.P] : [C.b, C.b, C.p, C.y]
-        : grey ? [C.m, C.m, C.P, C.P] : [C.b, C.b, C.b, C.p];
+    : el < -3
+      ? grey ? [C.D, C.K, C.K, C.V] : [C.D, C.D, C.K, C.r]
+      : golden
+        ? grey ? [C.K, C.K, C.V, C.V] : am ? [C.b, C.b, C.z, C.y] : [C.B, C.q, C.y, C.r]
+        : el < 12
+          ? grey ? [C.m, C.m, C.P, C.P] : am ? [C.b, C.b, C.p, C.y] : [C.b, C.b, C.p, C.q]
+          : grey ? [C.m, C.m, C.P, C.P] : [C.b, C.b, C.b, C.p];
   const sh = hz - gy;
   for (let yy = gy; yy < hz; yy++) {
     const f = (yy - gy) / sh;
     const c = bands[f < 0.45 ? 0 : f < 0.7 ? 1 : f < 0.88 ? 2 : 3];
     p.hline(gx, yy, gw, c);
   }
-  // Sun, moon, stars.
+  // Sun, moon, stars. The window looks south over the bay, so the sun rises on the left, arcs across
+  // and sets on the right, wherever it really is; the cliff and the wharf hide it when it's behind them.
+  const sunX = gx + Math.round(gw / 2 + ((sun.az - 180) / 90) * (gw / 2 + 4));
+  const sunY = Math.max(gy + 1, Math.round(hz - 1 - (el * (sh - 4)) / 36));
+  const sunUp = !grey && el > -1.5 && sunX > gx - 4 && sunX < gx + gw + 4;
   if (!grey) {
-    if (night) {
+    if (el < -6) {
       const stars: Pt[] = [[3, 2], [9, 5], [15, 1], [22, 4], [28, 2], [35, 6], [41, 3], [47, 1], [53, 5], [58, 2], [12, 9], [31, 9], [44, 8], [63, 7]];
-      stars.forEach(([sx, sy], i) => {
+      // Stars come out one by one as the sky darkens.
+      const shown = Math.round(stars.length * Math.min(1, (-6 - el) / 8));
+      stars.slice(0, shown).forEach(([sx, sy], i) => {
         if (sx < gw && gy + sy < hz - 2 && (st.still || (Math.floor(t / 900) + i * 5) % 11 !== 0)) p.px(gx + sx, gy + sy, C.L);
       });
+    }
+    if (night) {
       const mx = gx + gw - 12;
       p.rect(mx, gy + 2, 3, 4, C.L);
       p.px(mx + 3, gy + 2, C.L);
       p.px(mx + 3, gy + 5, C.L);
       p.vline(mx - 1, gy + 3, 2, C.L);
-    } else if (dusk) {
-      const sx = gx + Math.round(gw * 0.62);
-      p.rect(sx - 2, hz - 3, 6, 3, C.L);
-      p.hline(sx - 1, hz - 4, 4, C.L);
-    } else if (phase === 'morning') {
-      const sx = gx + gw - 16, sy = hz - 7;
-      p.rect(sx, sy, 4, 4, C.L);
-      p.hline(sx + 1, sy - 1, 2, C.L);
+    }
+    if (sunUp) {
+      const clipSun = (xx: number, yy: number, w: number) => {
+        const a = Math.max(gx, xx), b = Math.min(gx + gw, xx + w);
+        if (b > a && yy >= gy && yy < hz) p.hline(a, yy, b - a, C.L);
+      };
+      if (el < 8) {
+        // Low and big: a wide disc the horizon cuts.
+        clipSun(sunX - 2, sunY - 3, 4);
+        for (let j = -2; j <= 1; j++) clipSun(sunX - 3, sunY + j, 6);
+        clipSun(sunX - 2, sunY + 2, 4);
+      } else {
+        clipSun(sunX - 1, sunY - 2, 2);
+        clipSun(sunX - 2, sunY - 1, 4);
+        clipSun(sunX - 2, sunY, 4);
+        clipSun(sunX - 1, sunY + 1, 2);
+      }
     }
   }
   // Clouds drift slowly.
@@ -303,7 +331,7 @@ function drawView(p: Pix, gx: number, gy: number, gw: number, gh: number, st: Sc
       const span = gw + 24;
       const cx = gx - 12 + ((Math.floor((st.still ? 0 : t) / 220) + i * 29 + 10) % span);
       const cy = gy + 3 + i * 4;
-      const col = night ? C.K : dusk ? C.y : C.p;
+      const col = el < -3 ? C.K : golden ? (am ? C.z : C.y) : C.p;
       for (let j = 0; j < 9; j++) if (cx + j >= gx && cx + j < gx + gw) p.px(cx + j, cy + 1, col);
       for (let j = 2; j < 7; j++) if (cx + j >= gx && cx + j < gx + gw) p.px(cx + j, cy, col);
     }
@@ -311,19 +339,22 @@ function drawView(p: Pix, gx: number, gy: number, gw: number, gh: number, st: Sc
   // A gull, if someone tapped the glass: right to left, flapping, then gliding.
   if (st.gull !== undefined && !st.still) drawGull(p, gx, gy, gw, hz, st.t - st.gull, night);
   // Sea.
-  const sea = night ? C.D : dusk && !grey ? C.B : C.B;
+  const sea = el < -3 ? C.D : C.B;
   p.rect(gx, hz, gw, gh - (hz - gy), sea);
   p.hline(gx, hz, gw, night ? C.B : grey ? C.m : C.b);
-  const glints = night ? C.K : dusk ? C.y : C.b;
+  const glints = el < -3 ? C.K : golden ? C.y : C.b;
   for (let i = 0; i < 9; i++) {
     const yy = hz + 2 + ((i * 3) % (gh - (hz - gy) - 2));
     const xx = gx + ((i * 17 + Math.floor((st.still ? 0 : t) / 1400) * (i % 2 ? 1 : -1) * 2) % gw + gw) % gw;
     p.hline(xx, yy, 3, glints);
   }
-  // Moon or sun path on the water.
-  if (!grey && (night || dusk)) {
-    const px0 = night ? gx + gw - 12 : gx + Math.round(gw * 0.62) - 1;
-    for (let yy = hz + 2; yy < gy + gh; yy += 2) p.hline(px0 + ((yy >> 1) % 2), yy, 3, night ? C.L : C.y);
+  // Moon or low-sun path on the water.
+  if (!grey && (night || (sunUp && el < 10))) {
+    const px0 = night ? gx + gw - 12 : sunX - 1;
+    for (let yy = hz + 2; yy < gy + gh; yy += 2) {
+      const xx = px0 + ((yy >> 1) % 2);
+      if (xx >= gx && xx + 3 <= gx + gw) p.hline(xx, yy, 3, night ? C.L : C.y);
+    }
   }
   // Cliff with a cypress and the lighthouse, on the left.
   const cl = gx;
@@ -344,8 +375,9 @@ function drawView(p: Pix, gx: number, gy: number, gw: number, gh: number, st: Sc
   p.rect(lx, ly + 2, 3, 5, C.p);
   p.hline(lx, ly + 4, 3, C.r);
   p.rect(lx, ly, 3, 2, C.k);
-  const beam = night && (st.still || Math.floor(t / 1500) % 2 === 0);
-  p.px(lx + 1, ly + 1, night ? C.L : C.y);
+  const lit = el < -4;
+  const beam = lit && (st.still || Math.floor(t / 1500) % 2 === 0);
+  p.px(lx + 1, ly + 1, lit ? C.L : C.y);
   if (beam) {
     p.hline(lx + 3, ly + 1, 3, C.L);
   }
@@ -357,7 +389,7 @@ function drawView(p: Pix, gx: number, gy: number, gw: number, gh: number, st: Sc
   p.rect(wx + 6, wy - 2, 4, 2, C.r);
   p.rect(wx + 12, wy - 3, 6, 3, C.p);
   p.rect(wx + 20, wy - 2, 3, 2, C.q);
-  if (night) {
+  if (el < -3) {
     for (const xx of [wx + 7, wx + 13, wx + 16, wx + 21]) p.px(xx, wy - 1, C.L);
   }
   // Fog: a marine layer that swallows the horizon.
@@ -592,6 +624,19 @@ const ORDER: ObjectId[] = ['argyph', 'coops', 'izu', 'mathpilot', 'dishwatch', '
 
 /* ------------------------------------------------------------------ Ezzy */
 
+/** How long a blink keeps his eyes shut, ms. */
+export const BLINK_MS = 120;
+/**
+ * Whether he's mid-blink at time t: once every 4–6 seconds, at a different point in each 5-second slot,
+ * so it never ticks like a metronome. Pure, so every frame and every canvas agrees.
+ */
+export function eyesShut(t: number): boolean {
+  const slot = Math.floor(t / 5000);
+  const r = ((Math.imul(slot + 1, 2654435761) >>> 0) % 1000) / 1000;
+  const at = slot * 5000 + 2000 + r * 1000;
+  return t >= at && t < at + BLINK_MS;
+}
+
 function drawEzzy(p: Pix, L: Layout, st: SceneState, ox: number) {
   // (x, y) is the top of his collar; the seat is 13 rows lower. The head goes down first so the collar
   // covers the neck. Heads are anchored by the bottom of the neck, which shows in the collar's opening.
@@ -603,15 +648,21 @@ function drawEzzy(p: Pix, L: Layout, st: SceneState, ox: number) {
   p.blit(E.CHAIR, x - 4, y + 3);
   if (st.away) return;
   const t = st.t;
+  const shut = !st.still && eyesShut(t);
+  const face = shut ? head.blink : head;
   if (st.ezzy === 'wave') {
     const f = st.still ? 0 : Math.floor(t / 220) % 2;
-    p.blit(head.smile, x - 1, neck(head.smile));
+    p.blit(face.smile, x - 1, neck(face.smile));
     p.blit(o.body, x, y - o.top);
     p.blit(o.wave[f], x + o.waveAt[0], y + o.waveAt[1]);
     return;
   }
-  if (st.ezzy === 'glance') p.blit(head.front, x - 1, neck(head.front));
-  else p.blit(head.side, x - 1, neck(head.side));
+  // A blink wins over a glance; a yawn shuts the eyes anyway.
+  const look = shut ? null : st.gaze;
+  const front = look === 'left' ? head.look.left : look === 'right' ? head.look.right : face.front;
+  const side = st.yawn && !st.still ? head.yawn : look ? head.look.sideOn : face.side;
+  if (st.ezzy === 'glance') p.blit(front, x - 1, neck(front));
+  else p.blit(side, x - 1, neck(side));
   p.blit(o.body, x, y - o.top);
   const f = st.typing && !st.still ? Math.floor(t / 130) % 2 : 0;
   p.blit(o.type[f], x + o.typeAt[0], y + o.typeAt[1]);
@@ -830,7 +881,59 @@ export function drawScene(p: Pix, L: Layout, st: SceneState) {
 
 /* ------------------------------------------------------------------ light */
 
-/** Light mask: lamp pool at night and dusk, sun patch by day, true color for screens. */
+/** The window faces the bay, due south as drawn: the sun rises on its left and sets on its right. */
+const WINDOW_FACES = 180;
+
+/**
+ * Sunlight through the window, from the real sun. The patch on the floor sits where the light actually
+ * lands: close under the window when the sun is high, far out toward the viewer when it's low, and it
+ * swings from right to left as the sun crosses the sky (a morning sun from the left lights the right).
+ * When the sun is low, thin shafts hang in the air between the glass and the floor. Kept faint on purpose.
+ */
+function sunbeam(L: Layout, W: number, H: number, m: Uint8Array, ox: number, sun: Sun, weather: Weather | null) {
+  const rel = ((sun.az - WINDOW_FACES + 540) % 360) - 180;
+  // No beam under cloud, rain or fog, or while the sun is down or behind the wall.
+  if (sun.el <= 0.5 || Math.abs(rel) > 80 || (weather && weather !== 'clear')) return;
+  const [wx0, wy, ww, wh] = L.window;
+  const wx = wx0 + ox;
+  const cot = 1 / Math.tan((Math.max(sun.el, 2) * Math.PI) / 180);
+  const side = -Math.tan((rel * Math.PI) / 180);
+  /** Floor rows per unit of height above the floor, and screen px sideways per unit, both foreshortened. */
+  const DEPTH = 0.2, SIDE = 0.15;
+  const hb = L.floor - (wy + wh), ht = L.floor - wy;
+  const mid = wx + (ww >> 1);
+  const inWindow = (x: number, y: number) => x >= wx && x < wx + ww && y >= wy && y < wy + wh;
+  const set = (x: number, y: number, lv: number) => {
+    if (x < 0 || x >= W || y < 0 || y >= H || inWindow(x, y)) return;
+    const i = y * W + x;
+    if (m[i] < lv && m[i] !== LIGHT.screen) m[i] = lv;
+  };
+  // The patch: each floor row gets light from the slice of window at the height that lands there.
+  for (let y = L.floor; y < H; y++) {
+    const h = (y - L.floor) / (cot * DEPTH);
+    if (h < hb || h > ht) continue;
+    const shift = side * h * cot * SIDE;
+    const x0 = Math.round(wx + 3 + shift), x1 = Math.round(wx + ww - 3 + shift);
+    const m0 = Math.round(mid + shift);
+    for (let x = x0; x < x1; x++) if (Math.abs(x - m0) > 1) set(x, y, LIGHT.sun);
+  }
+  // Shafts, only while the sun is low enough to slant into the room.
+  if (sun.el > 28) return;
+  for (const f of [0.2, 0.36, 0.68, 0.84]) {
+    const sx = wx + Math.round(ww * f);
+    const sy = wy + wh;
+    const ex = sx + side * hb * cot * SIDE;
+    const ey = L.floor + hb * cot * DEPTH;
+    const n = Math.ceil(ey - sy);
+    for (let j = 0; j <= n; j++) {
+      const x = Math.round(sx + ((ex - sx) * j) / n), y = sy + j;
+      set(x, y, LIGHT.fringe);
+      set(x + 1, y, LIGHT.fringe);
+    }
+  }
+}
+
+/** Light mask: lamp pool at night and dusk, sunlight from the real sun, true color for screens. */
 export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | null, H = L.h): Uint8Array {
   const ox = Math.floor((W - L.w) / 2);
   const m = new Uint8Array(W * H);
@@ -854,16 +957,8 @@ export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | n
         if (inWindow(x, y)) lv = 0;
         m[y * W + x] = lv;
       }
-  } else {
-    // Window light falls down and to the left onto the floor.
-    for (let y = L.floor; y < H; y++) {
-      const depth = y - L.floor;
-      const x0 = wx + ox - 26 - depth * 0.7;
-      const x1 = wx + ox + ww - 30 - depth * 0.7;
-      const mid = Math.round((x0 + x1) / 2);
-      for (let x = Math.max(0, Math.round(x0)); x < Math.min(W, Math.round(x1)); x++) if (Math.abs(x - mid) > 1) m[y * W + x] = 3;
-    }
   }
+  sunbeam(L, W, H, m, ox, st?.sun ?? PHASE_SUN[phase], st?.weather ?? null);
   // The Mac screen lights itself, and a little of the desk in front of it at night.
   const sx = L.imac[0] + ox + F.SCREEN.x, sy = L.imac[1] + F.SCREEN.y;
   for (let y = sy; y < sy + F.SCREEN.h; y++) for (let x = sx; x < sx + F.SCREEN.w; x++) m[y * W + x] = LIGHT.screen;

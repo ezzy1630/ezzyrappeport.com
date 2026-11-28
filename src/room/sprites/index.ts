@@ -1,6 +1,6 @@
 import { Pix, type Sprite } from '../gfx.ts';
 import { drawScene, LAYOUTS, staticState, type ObjectId, type Spot } from '../scene.ts';
-import { BUST } from './ezzy.ts';
+import { BUST, BUST_BLINK } from './ezzy.ts';
 
 /** Every id the room can draw. Room-tier project files must use one of these as `sprite`. */
 export const OBJECT_IDS: readonly ObjectId[] = [
@@ -18,6 +18,11 @@ const PAD: Partial<Record<string, number>> = { monkeyclaw: 3 };
 export function spriteAnchor(id: ObjectId, spot: Spot): readonly [number, number] {
   if (id === 'dishwatch' && spot.at2) return [spot.at2[0], spot.at2[1] - 11];
   return [spot.box[0], spot.box[1] - (PAD[id] ?? 0)];
+}
+
+/** A sprite's blink frame, if it has one (only 'ezzy'): same size, eyes shut. */
+export function blinkFor(id: string): Sprite | undefined {
+  return id === 'ezzy' ? BUST_BLINK : undefined;
 }
 
 /**

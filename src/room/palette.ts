@@ -5,7 +5,7 @@
  * Time of day is a palette swap, not a filter: each phase maps every key to a hand-tuned color,
  * so night stays clean instead of dithering to mud. Emissive keys (glow, screen, LED) never darken.
  */
-export const KEYS = '.kKWVqoOnpPmbBDgGryYfFhHLEXcjJus1234567890';
+export const KEYS = '.kKWVqoOnpPmbBDgGryYfFhHLEXcjJus1234567890elwza';
 
 export const C = Object.fromEntries([...KEYS].map((ch, i) => [ch, i])) as Record<string, number>;
 
@@ -54,6 +54,12 @@ const BASE: readonly string[] = [
   '#f5ecd6', // 8 cream
   '#fffaee', // 9 cream light
   '#d9c7a0', // 0 trim: drawstrings and buttons, a muted cream
+  // Ezzy's face.
+  '#9a592b', // e glasses: one brandy-tortoise frame color, lighter and warmer than his hair
+  '#f6d2b6', // l lens tint: a soft warm cream a step lighter than the skin, so the eyes stay the focus
+  '#6b4034', // w jaw outline: a deep warm brown, a step lighter than the hair's outline
+  '#ebb69b', // z blush: one warm-peach step darker than the skin
+  '#c07a62', // a mouth: a soft warm brown-peach
 ];
 const EMISSIVE = new Set(['L', 'E', 'X']);
 
@@ -98,9 +104,52 @@ function hex(h: string): [number, number, number] {
 }
 const clamp = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
 
-/** RGB triples for one phase and light level. */
-export function paletteRGB(phase: Phase, level: number): [number, number, number][] {
-  const g: Grade = level === LIGHT.screen ? [1, 1, 1, 0, 0, 0] : GRADES[phase][level];
+/** Sunrise: like dusk, but pinker and a little cooler. */
+const SUNRISE: readonly [Grade, Grade, Grade, Grade] = [
+  [0.93, 0.86, 0.84, 12, 6, 8],
+  [0.95, 0.86, 0.78, 14, 8, 6],
+  [0.98, 0.88, 0.74, 14, 8, 2],
+  [1.0, 0.82, 0.72, 26, 14, 12],
+];
+/** In daylight the lamp is off, so level 1 is free: it's the faint haze of a sunbeam in the air. */
+const HAZE: Grade = [1.02, 1.01, 0.98, 7, 5, 1];
+
+/**
+ * The grade for a real sun position, blended across elevation so the room drifts through the day instead
+ * of switching: night, twilight, sunrise or sunset gold, soft morning light, full day.
+ */
+function gradeAt(level: number, el: number, az: number): Grade {
+  const am = az < 180;
+  const gold = am ? SUNRISE : GRADES.dusk;
+  const soft: Grade = level === 1 ? HAZE : GRADES.morning[level];
+  const day: Grade = level === 1 ? HAZE : GRADES.day[level];
+  const keys: [number, Grade][] = [
+    [-12, GRADES.night[level]],
+    [-4, mix(GRADES.night[level], gold[level], 0.5)],
+    [1, gold[level]],
+    [8, soft],
+    [22, day],
+  ];
+  if (el <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) {
+    const [e1, g1] = keys[i];
+    if (el <= e1) {
+      const [e0, g0] = keys[i - 1];
+      return mix(g0, g1, (el - e0) / (e1 - e0));
+    }
+  }
+  return keys[keys.length - 1][1];
+}
+function mix(a: Grade, b: Grade, f: number): Grade {
+  return a.map((v, i) => v + (b[i] - v) * f) as unknown as Grade;
+}
+
+/**
+ * RGB triples for one phase and light level. With a sun position the grade follows the real sky;
+ * without one it's the phase's own grade (static pictures).
+ */
+export function paletteRGB(phase: Phase, level: number, sun?: { el: number; az: number }): [number, number, number][] {
+  const g: Grade = level === LIGHT.screen ? [1, 1, 1, 0, 0, 0] : sun ? gradeAt(level, sun.el, sun.az) : GRADES[phase][level];
   return BASE.map((h, i) => {
     const [r, gg, b] = hex(h);
     if (EMISSIVE.has(KEYS[i])) return [r, gg, b];
@@ -109,9 +158,9 @@ export function paletteRGB(phase: Phase, level: number): [number, number, number
 }
 
 /** Little-endian packed RGBA (for Uint32Array views over ImageData). Index 0 is transparent. */
-export function palette32(phase: Phase, level: number): Uint32Array {
+export function palette32(phase: Phase, level: number, sun?: { el: number; az: number }): Uint32Array {
   const out = new Uint32Array(KEYS.length);
-  paletteRGB(phase, level).forEach(([r, g, b], i) => {
+  paletteRGB(phase, level, sun).forEach(([r, g, b], i) => {
     out[i] = i === 0 ? 0 : (255 << 24) | (b << 16) | (g << 8) | r;
   });
   return out;

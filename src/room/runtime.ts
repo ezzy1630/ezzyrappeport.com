@@ -9,7 +9,7 @@
 import { Pix } from './gfx.ts';
 import { palette32, type Phase } from './palette.ts';
 import { drawScene, lightMask, screenRect, staticState, GULL_MS, HOP_MS, LAYOUTS, type Layout, type ObjectId, type SceneState } from './scene.ts';
-import { pacificToday, phaseAt, weatherFromCode, type Weather } from './sky.ts';
+import { pacificToday, PHASE_SUN, phaseOf, sunPosition, weatherFromCode, type Sun, type Weather } from './sky.ts';
 import type { LiveData, RoomProject } from './contract.ts';
 import { DEFAULT_LOOK, LOOKS, type Look } from './sprites/ezzy-heads.ts';
 import { COLORS, DEFAULT_COLOR, DEFAULT_OUTFIT, OUTFITS, type ColorName, type OutfitName } from './sprites/ezzy.ts';
@@ -21,7 +21,7 @@ export interface RoomConfig {
   projects: RoomProject[];
   live: LiveData;
   location: { lat: number; lon: number; timeZone: string };
-  /** Honor ?t=21:00, ?w=fog, ?ezzy=a|b|c, ?outfit=hoodie|polo and ?color=forest|cobalt|cream overrides (dev and the room lab only). */
+  /** Honor ?t=21:00, ?w=fog, ?ezzy=a|b|c|d, ?outfit=hoodie|polo and ?color=forest|cobalt|cream overrides (dev and the room lab only). */
   overrides: boolean;
 }
 
@@ -77,6 +77,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   const st: SceneState = {
     t: 0,
     phase: 'day',
+    sun: PHASE_SUN.day,
     weather: null,
     objects: new Map(),
     active: null,
@@ -107,16 +108,21 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   function updatePhase() {
     const forced = cfg.overrides ? qs.get('t') : null;
     const named = forced && ['morning', 'day', 'dusk', 'night'].includes(forced) ? (forced as Phase) : null;
-    const real = named ?? phaseAt(clockDate(), cfg.location.lat, cfg.location.lon, cfg.location.timeZone);
+    const realSun = named ? PHASE_SUN[named] : sunPosition(clockDate(), cfg.location.lat, cfg.location.lon);
+    const real = phaseOf(realSun);
     // The page follows the room's sky, unless the visitor has flipped the switch: then the room follows them.
     // A ?t= override (dev, the room lab) is a pretend sky: it mustn't touch the visitor's real theme.
     const theme = siteTheme();
     if (!forced) theme?.sync(real === 'night');
     const phase: Phase = theme?.forced?.mode ?? real;
+    // A flipped switch shows its own sky: a stand-in noon or midnight when it disagrees with the real one.
+    const sun: Sun = phase === real ? realSun : PHASE_SUN[phase];
     if (switchBtn) switchBtn.setAttribute('aria-pressed', String(phase === 'night'));
     root.toggleAttribute('data-dark', phase === 'night' || phase === 'dusk');
-    if (phase !== st.phase) {
+    const moved = Math.abs(sun.el - st.sun.el) > 0.05 || Math.abs(sun.az - st.sun.az) > 0.05;
+    if (phase !== st.phase || moved) {
       st.phase = phase;
+      st.sun = sun;
       root.dataset.phase = phase;
       rebuild();
     }
@@ -139,6 +145,8 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   function setWeather(w: Weather) {
     st.weather = w;
     if (fogNote) fogNote.hidden = w !== 'fog';
+    // The sunbeam only shows on a clear day, so the light has to be worked out again.
+    rebuild();
   }
   async function loadWeather() {
     const forced = cfg.overrides ? qs.get('w') : null;
@@ -234,7 +242,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
 
   function rebuild() {
     mask = lightMask(L, AW, st.phase, st, AH);
-    pals = [0, 1, 2, 3, 4].map((lv) => palette32(st.phase, lv));
+    pals = [0, 1, 2, 3, 4].map((lv) => palette32(st.phase, lv, st.sun));
     dirty = true;
   }
 
@@ -621,6 +629,11 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
 
   let ezzyUntil = 0;
   let nextGlance = 9000 + Math.random() * 5000;
+  /** Sunset gazes out the window and late-night yawns: when the next may come, and when the current one ends. */
+  let nextGaze = 15000 + Math.random() * 10000;
+  let gazeUntil = 0;
+  let nextYawn = 20000 + Math.random() * 20000;
+  let yawnUntil = 0;
   let nextBurst = 0;
   let typedAcc = 0;
   let holdUntil = 0;
@@ -697,6 +710,43 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   function behave(dt: number) {
     if (st.ezzy !== 'type' && st.t > ezzyUntil) {
       st.ezzy = 'type';
+      dirty = true;
+    }
+    // He looks at whatever is hovered or picked: he turns round for things behind him, and for things
+    // ahead he stops typing and looks up from the keys.
+    let gaze: SceneState['gaze'];
+    if (st.active) {
+      const spot = L.spots[st.active];
+      const behind = spot ? spot.box[0] + spot.box[2] / 2 < L.ezzy[0] + 4 : false;
+      if (st.ezzy !== 'wave') {
+        st.ezzy = behind ? 'glance' : 'type';
+        ezzyUntil = st.t + 400;
+      }
+      gaze = behind ? 'left' : 'right';
+      st.typing = false;
+      nextBurst = st.t + 600;
+    } else if (st.ezzy === 'type') {
+      // Around sunset he sometimes stops and looks past the screen, out the window.
+      const sunset = st.sun.az > 180 && st.sun.el > -2 && st.sun.el < 6 && (!st.weather || st.weather === 'clear' || st.weather === 'cloudy');
+      if (sunset && st.t > nextGaze) {
+        gazeUntil = st.t + 4000;
+        nextGaze = st.t + 25000 + Math.random() * 15000;
+      }
+      // Late at night, the odd yawn.
+      if (st.phase === 'night' && st.t > nextYawn) {
+        yawnUntil = st.t + 1300;
+        nextYawn = st.t + 45000 + Math.random() * 40000;
+      }
+      if (st.t < gazeUntil) gaze = 'right';
+      if (st.t < gazeUntil || st.t < yawnUntil) {
+        st.typing = false;
+        nextBurst = Math.max(gazeUntil, yawnUntil);
+      }
+    }
+    const yawn = !st.active && st.ezzy === 'type' && st.t < yawnUntil;
+    if (gaze !== st.gaze || yawn !== !!st.yawn) {
+      st.gaze = gaze;
+      st.yawn = yawn;
       dirty = true;
     }
     if (st.ezzy === 'type' && st.t > nextGlance && !st.active) {
