@@ -11,12 +11,13 @@ import { palette32, type Phase } from './palette.ts';
 import { drawScene, lightMask, LAYOUTS, type Layout, type ObjectId, type SceneState } from './scene.ts';
 import { pacificToday, phaseAt, weatherFromCode, type Weather } from './sky.ts';
 import type { LiveData, RoomProject } from './contract.ts';
+import { DEFAULT_LOOK, LOOKS, type Look } from './sprites/ezzy-heads.ts';
 
 export interface RoomConfig {
   projects: RoomProject[];
   live: LiveData;
   location: { lat: number; lon: number; timeZone: string };
-  /** Honor ?t=21:00 and ?w=fog overrides (dev and the room lab only). */
+  /** Honor ?t=21:00, ?w=fog and ?ezzy=a|b|c overrides (dev and the room lab only). */
   overrides: boolean;
 }
 
@@ -28,6 +29,8 @@ interface TagState {
 }
 
 const DAY = 86400000;
+
+const pickLook = (v: string | null): Look => (v && v in LOOKS ? (v as Look) : DEFAULT_LOOK);
 const now = () => performance.now();
 
 export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
@@ -70,6 +73,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     active: null,
     activeT0: 0,
     ezzy: 'type',
+    look: pickLook(cfg.overrides ? qs.get('ezzy') : null),
     typing: false,
     commit: cfg.live.latestCommit ? { repo: cfg.live.latestCommit.repo.split('/').pop() ?? '', message: cfg.live.latestCommit.message.split('\n')[0] } : null,
     typed: 0,

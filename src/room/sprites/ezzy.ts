@@ -1,109 +1,39 @@
-import { grid } from '../gfx.ts';
+import { grid, Pix, type Sprite } from '../gfx.ts';
+import { LOOKS, DEFAULT_LOOK, type Head, type Look } from './ezzy-heads.ts';
 
 /*
- * Ezzy, from several recent photos: loose mid-brown curls, full on top and falling over the forehead
- * and ears (three tones, broken silhouette); a slim young face, clean-shaven; Garrett Leight Kinney
- * frames in matte brandy tortoise (full rim, softly rounded, keyhole bridge: two warm browns and an
- * amber fleck, never black); the off-white varsity quarter-zip with a green-and-white collar.
- * Proportions are a person's, not a mascot's. He sits facing right, toward the Mac, in three-quarter
- * view. Light comes from the window on the right.
+ * Ezzy, stylized rather than traced: a long, slim face with a defined jaw, a dark wavy mop swept across
+ * the forehead, a calm half-smile, big square Garrett Leight Kinney frames in matte brandy tortoise (a
+ * darker top rim, lighter sides and lower rim, keyhole bridge), a slim charcoal quarter-zip with a light
+ * collar edge and a zipper pull, and mid-blue jeans.
+ * He sits facing right, toward the Mac, in three-quarter view. Light comes from the window on the right.
  *
- * Keys: h/H/n hair, f/F skin, O/n/Y frames, p lens glint, k outline and pupils, p/P/G sweater.
+ * Keys: n/h hair, f/F skin, O/o frames, k outline and eyes, K/c/m quarter-zip, D/B jeans.
  */
 
-/** Three-quarter view, facing right. 16×19. Neck at the bottom (x 7–9). */
-export const HEAD_SIDE = grid([
-  '.......kk.kk',
-  '....kkknHkhnkk',
-  '...knnnhhnnhhnkk',
-  '..kHHhhHHhHHhhHHk',
-  '.kHhhnHhhnhhnHhkhk',
-  '.khnnhhnnhnnhhnnnk',
-  'khHHhHHhhHHHhhHHhk',
-  'kHhhnhhnHhhhffhhnk',
-  'khnnhnnhfhffffffk',
-  'khhHHHfnnnnnfnnnfk',
-  'knHhhFFOfkfOOOkOfk',
-  'khhnnFfOffpOfOpOff',
-  'khhHHFffOOOffOOfff',
-  '.kHhhnFffffffffffk',
-  '..knnhFfffffffFfk',
-  '...kkkFffffFFffk',
-  '.....kFFffffffk',
-  '......kFFfffkk',
-  '.......kFffk',
-  '.......kFffk',
-  '.......kFffk',
-]);
+export { LOOKS, DEFAULT_LOOK, type Head, type Look };
 
-/** Turned to the viewer, calm. 15×19. */
-export const HEAD_FRONT = grid([
-  '......kk.kk',
-  '...kkkhnkhhkkk',
-  '..khnnnhhnnhhnk',
-  '.kkHHhhHHhHHhhkk',
-  'knHhhnHhhnhhnHhhk',
-  'khhnnhhnnhnnhhnnk',
-  'khHHhHHhhHHHhhHHk',
-  'kHhhnhhnHhhhnHhhk',
-  'khnnffhfffffhhnnk',
-  'khhnnnnnfnnnnnhHk',
-  'knHOfkfOOOfkfOnhk',
-  'khhOffpOfOffpOhnk',
-  '.khFOOOfFfOOOfHk',
-  '..kFffffFFffffk',
-  '..kFffFfffFfffk',
-  '...kFffFFFfffk',
-  '...kFffffffffk',
-  '....kFFfffffk',
-  '.....kFffffk',
-  '......kfffk',
-  '......kfffk',
-]);
-
-/** Turned to the viewer with a warm, closed smile (when he waves). 15×19. */
-export const HEAD_SMILE = grid([
-  '......kk.kk',
-  '...kkkhnkhhkkk',
-  '..khnnnhhnnhhnk',
-  '.kkHHhhHHhHHhhkk',
-  'knHhhnHhhnhhnHhhk',
-  'khhnnhhnnhnnhhnnk',
-  'khHHhHHhhHHHhhHHk',
-  'kHhhnhhnHhhhnHhhk',
-  'khnnffhfffffhhnnk',
-  'khhnnnnnfnnnnnhHk',
-  'knHOfkfOOOfkfOnhk',
-  'khhOffpOfOffpOhnk',
-  '.khFOOOfFfOOOfHk',
-  '..kFffffFFffffk',
-  '..kFfFfffffFffk',
-  '...kFfFFFFFffk',
-  '...kFffffffffk',
-  '....kFFfffffk',
-  '.....kFffffk',
-  '......kfffk',
-  '......kfffk',
-]);
+/** Heads are anchored by the bottom of the neck, which sits this many rows below the top of his shoulders (behind the collar). */
+export const NECK_DROP = 1;
 
 /**
- * Seated body facing right, without the near arm. Shoulders at y 0; the seat (top of the thighs)
- * is row 13; shoe soles at the last row.
+ * Seated body facing right, without the near arm. The collar's top is at y 0; the seat (top of the
+ * thighs) is row 13; shoe soles at the last row.
  */
 export const BODY = grid([
   '...kkkkkkk',
-  '..kGGGGGGGk',
-  '.kPGpppppGpk',
-  '.kPPGGGGGppk',
-  '.kPPppppppppk',
-  '.kPPppppppppk',
-  '.kPPppppppppk',
-  '.kPPppppppppk',
-  '.kPPppppppppk',
-  '.kPPppppppppk',
-  '.kPPppppppppk',
-  '.kPPPPPPPPPPk',
-  '.kGGGGGGGGGGk',
+  '..kKmmmmmmk',
+  '.kKKKKKmKck',
+  '.kKKKKKmcck',
+  '.kKKKKKKcck',
+  '.kKKKKKKcck',
+  '.kKKKKKKcck',
+  '.kKKKKKKcck',
+  '.kKKKKKKcck',
+  '.kKKKKKKcck',
+  '.kKKKKKKKck',
+  '.kKKKKKKKKk',
+  '.kkkkkkkkkkkkk',
   '.kDDDDDDDDDDkkkkkkk',
   '.kDDDDDDDDDDDDDDDDBk',
   '.kDDDDDDDDDDDDDDDBBk',
@@ -123,30 +53,30 @@ export const BODY = grid([
   '.............kkkkkkkkk',
 ]);
 
-/** Near arm down to the keyboard, two typing frames. Origin at the shoulder. */
+/** Near arm down to the keyboard, two typing frames. Origin at the shoulder. The lit edge faces the window. */
 export const ARM_TYPE = [
   grid([
     '.kkk',
-    'kppPk',
-    'kpppPk',
-    'kpppPk',
-    '.kpppPk',
-    '.kpppPk',
-    '..kpppPkkkkkkkk',
-    '..kpppppppppGGkk',
-    '...kPPPPPPPPGGffk',
+    'kKKck',
+    'kKKKck',
+    'kKKKck',
+    '.kKKKck',
+    '.kKKKck',
+    '..kKKKckkkkkkkk',
+    '..kKKKccccccccKkk',
+    '...kKKKKKKKKKKffk',
     '....kkkkkkkkkkkk',
   ]),
   grid([
     '.kkk',
-    'kppPk',
-    'kpppPk',
-    'kpppPk',
-    '.kpppPk',
-    '.kpppPk',
-    '..kpppPkkkkkkkk',
-    '..kpppppppppGGkkk',
-    '...kPPPPPPPPGGfffk',
+    'kKKck',
+    'kKKKck',
+    'kKKKck',
+    '.kKKKck',
+    '.kKKKck',
+    '..kKKKckkkkkkkk',
+    '..kKKKccccccccKkkk',
+    '...kKKKKKKKKKKfffk',
     '....kkkkkkkkkkkkk',
   ]),
 ];
@@ -158,18 +88,18 @@ export const ARM_WAVE = [
     '.......kffffk',
     '.......kffffk',
     '........kfffk',
-    '........kGGk',
-    '........kppk',
-    '.......kppPk',
-    '.......kppPk',
-    '......kppPk',
-    '.....kppPk',
-    '....kppPk',
-    '...kppPk',
-    '..kppPk',
-    '.kppPk',
-    'kppPk',
-    'kpPk',
+    '........kKKk',
+    '........kKKk',
+    '.......kKKck',
+    '.......kKKck',
+    '......kKKck',
+    '.....kKKck',
+    '....kKKck',
+    '...kKKck',
+    '..kKKck',
+    '.kKKck',
+    'kKKck',
+    'kKck',
     '.kk',
   ]),
   grid([
@@ -177,21 +107,21 @@ export const ARM_WAVE = [
     '........kffffk',
     '.......kffffk',
     '.......kfffk',
-    '.......kGGk',
-    '.......kppk',
-    '.......kppPk',
-    '.......kppPk',
-    '......kppPk',
-    '.....kppPk',
-    '....kppPk',
-    '...kppPk',
-    '..kppPk',
-    '.kppPk',
-    'kppPk',
-    'kpPk',
+    '.......kKKk',
+    '.......kKKk',
+    '.......kKKck',
+    '.......kKKck',
+    '......kKKck',
+    '.....kKKck',
+    '....kKKck',
+    '...kKKck',
+    '..kKKck',
+    '.kKKck',
+    'kKKck',
+    'kKck',
     '.kk',
   ]),
-]
+];
 
 /** Office chair, seen from the side; the back is behind him (left). */
 export const CHAIR = grid([
@@ -224,32 +154,24 @@ export const CHAIR = grid([
   '.k.............k',
 ]);
 
-/** A small bust for the site footer and anywhere else a tiny Ezzy is needed. 19×24. */
-export const BUST = grid([
-  '.......kk.kk.......',
-  '....kkkhnkhhkkk....',
-  '...khnnnhhnnhhnk...',
-  '..kkHHhhHHhHHhhkk..',
-  '.knHhhnHhhnhhnHhhk.',
-  '.khhnnhhnnhnnhhnnk.',
-  '.khHHhHHhhHHHhhHHk.',
-  '.kHhhnhhnHhhhnHhhk.',
-  '.khnnffhfffffhhnnk.',
-  '.khhnnnnnfnnnnnhHk.',
-  '.knHOfkfOOOfkfOnhk.',
-  '.khhOffpOfOffpOhnk.',
-  '..khFOOOfFfOOOfHk..',
-  '...kFffffFFffffk...',
-  '...kFffFfffFfffk...',
-  '....kFffFFFfffk....',
-  '....kFffffffffk....',
-  '.....kFFfffffk.....',
-  '......kFffffk......',
-  '.......kfffk.......',
-  '....kkkGGpGGkkk...',
-  '...kPpGGpppGGppk..',
-  '..kPpppGGGGGpppPk.',
-  '.kPPpppppppppppPPk',
-  '.kPPpppppppppppPPk',
+/** Front view shoulders in the quarter-zip, for the bust. 19 wide; the neck is centered on x 9. */
+const SHOULDERS = grid([
+  '......kmmmmmk',
+  '...kkkKKKmKKKkkk',
+  '..kKKKKKKmKKKKcck',
+  '.kKKKKKKKKKKKKKcck',
+  '.kKKKKKKKKKKKKKcck',
   '.kkkkkkkkkkkkkkkkk',
 ]);
+
+function stack(head: Sprite): Sprite {
+  // The front head is 17 wide with its neck centered on x 8.
+  const w = 19, top = head.h - 1 - NECK_DROP;
+  const p = new Pix(w, top + SHOULDERS.h);
+  p.blit(head, 1, 0);
+  p.blit(SHOULDERS, 0, top);
+  return { w, h: p.h, d: p.d };
+}
+
+/** A small bust for the site footer and anywhere else a tiny Ezzy is needed. */
+export const BUST = stack(LOOKS[DEFAULT_LOOK].front);
