@@ -493,7 +493,7 @@ const ORDER: ObjectId[] = ['argyph', 'coops', 'mathpilot', 'dishwatch', 'monkeyc
 
 function drawEzzy(p: Pix, L: Layout, st: SceneState, ox: number) {
   // (x, y) is the top of his collar; the seat is 13 rows lower. The head goes down first so the collar
-  // covers the neck. Heads are anchored by the bottom of the neck, centered over the collar (x + 6).
+  // covers the neck. Heads are anchored by the bottom of the neck, which shows in the collar's opening.
   const [x0, y0] = L.ezzy;
   const x = x0 + ox, y = y0;
   const head = E.LOOKS[st.look];
@@ -502,13 +502,13 @@ function drawEzzy(p: Pix, L: Layout, st: SceneState, ox: number) {
   const t = st.t;
   if (st.ezzy === 'wave') {
     const f = st.still ? 0 : Math.floor(t / 220) % 2;
-    p.blit(head.smile, x - 2, neck(head.smile));
+    p.blit(head.smile, x - 1, neck(head.smile));
     p.blit(E.BODY, x, y);
     p.blit(E.ARM_WAVE[f], x + 9, y - 14);
     return;
   }
-  if (st.ezzy === 'glance') p.blit(head.front, x - 2, neck(head.front));
-  else p.blit(head.side, x - 2, neck(head.side));
+  if (st.ezzy === 'glance') p.blit(head.front, x - 1, neck(head.front));
+  else p.blit(head.side, x - 1, neck(head.side));
   p.blit(E.BODY, x, y);
   const f = st.typing && !st.still ? Math.floor(t / 130) % 2 : 0;
   p.blit(E.ARM_TYPE[f], x + 5, y + 2);
