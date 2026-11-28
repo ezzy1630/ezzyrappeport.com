@@ -1,0 +1,9 @@
+---
+// STUB owned by the room lane. Replace entirely; keep the Props shape.
+import type { RoomProject, LiveData } from '../../room/contract';
+interface Props { projects: RoomProject[]; live: LiveData }
+const { projects } = Astro.props;
+---
+<section aria-label="Ezzy's desk" data-room-stub>
+  <p>[room goes here: {projects.length} objects]</p>
+</section>

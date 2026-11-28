@@ -1,0 +1,10 @@
+---
+// STUB owned by the room lane. Renders one project's pixel sprite as crisp static SVG (no JS).
+// Keep the Props shape: pages use <Sprite id="kutta" scale={4} label="Kutta" />.
+interface Props { id: string; scale?: number; label?: string }
+const { id, scale = 4, label } = Astro.props;
+const size = 16 * scale;
+---
+<svg width={size} height={size} viewBox="0 0 16 16" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : 'true'} data-sprite={id} shape-rendering="crispEdges">
+  <rect x="2" y="2" width="12" height="12" fill="currentColor" opacity="0.25" />
+</svg>

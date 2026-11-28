@@ -1,0 +1,7 @@
+---
+// Placeholder owned by the pages lane; replaced by the real home page.
+import { getCollection } from 'astro:content';
+const projects = (await getCollection('projects')).sort((a, b) => a.data.order - b.data.order);
+---
+<html lang="en"><head><meta charset="utf-8" /><title>Ezzy Rappeport</title></head>
+<body><ul>{projects.map((p) => <li>{p.data.tier}: {p.data.name}</li>)}</ul></body></html>
