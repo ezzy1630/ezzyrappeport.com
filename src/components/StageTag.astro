@@ -24,15 +24,18 @@ const { stage, quiet = false, class: className } = Astro.props;
     -webkit-user-select: none;
   }
 
-  .stage-tag[data-stage='prototype'] { --fill: var(--card); }
-  .stage-tag[data-stage='in-development'] { --fill: #FBEBC8; }
   .stage-tag[data-stage='first-place'] { --fill: #F7DE8E; }
   .stage-tag[data-stage='shipped'] { --fill: #E1EBD6; }
   .stage-tag[data-stage='in-use'] { --fill: #DCE8EC; }
-  .stage-tag[data-stage='paused'] {
-    --fill: #ECE7DF;
-    --edge: #8F8996;
+  .stage-tag[data-stage='in-development'] { --fill: #FBEBC8; }
+  /* Prototypes and paused work lie flat and untinted, so the rest stands out first.
+     In development stays a full tag: Kutta and Izu shouldn't read quieter (Ezzy, Sat 28 Nov 2026). */
+  .stage-tag:is([data-stage='prototype'], [data-stage='paused']) {
+    --fill: transparent;
+    --edge: #B5AC9F;
     --text: var(--muted);
+    box-shadow: none;
+    transform: none;
   }
 
   /* Also made: the same tag lying flatter on the page, its tint washed toward paper. */

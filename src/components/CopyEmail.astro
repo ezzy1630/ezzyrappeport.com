@@ -61,9 +61,11 @@ const { email, text = false, class: className } = Astro.props;
     }
     const status = btn.parentElement?.querySelector<HTMLElement>('[data-copy-status]');
     if (status) status.textContent = ok ? `Copied ${email}` : `Couldn't copy. The address is ${email}`;
-    if (!ok) return;
+    // Some browsers block the clipboard: say so on screen too, not only to screen readers.
+    const tag = btn.querySelector<HTMLElement>('.copied-tag');
+    if (tag) tag.textContent = ok ? 'Copied' : "Couldn't copy";
 
-    btn.dataset.state = 'copied';
+    btn.dataset.state = ok ? 'copied' : 'failed';
     window.clearTimeout(timers.get(btn));
     timers.set(
       btn,
@@ -103,7 +105,7 @@ const { email, text = false, class: className } = Astro.props;
     .copy-btn:hover { color: var(--ink); }
   }
   /* While the tag says it, the button doesn't. */
-  .copy-btn[data-state='copied'] .copy-word { visibility: hidden; }
+  .copy-btn:is([data-state='copied'], [data-state='failed']) .copy-word { visibility: hidden; }
   .copy-btn:focus-visible { outline-offset: -2px; }
 
   .glyph { position: relative; display: inline-grid; }
@@ -134,7 +136,8 @@ const { email, text = false, class: className } = Astro.props;
     visibility: hidden;
     pointer-events: none;
   }
-  .copy-btn[data-state='copied'] .copied-tag {
+  .copy-btn[data-state='failed'] .copied-tag { background: var(--card); }
+  .copy-btn:is([data-state='copied'], [data-state='failed']) .copied-tag {
     opacity: 1;
     visibility: visible;
     /* Drops in a few pixels at a time, like a sprite. */

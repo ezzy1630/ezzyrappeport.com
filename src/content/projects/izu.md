@@ -17,7 +17,7 @@ links:
 images:
   - src: "../../assets/projects/izu/land-excerpt.png"
     alt: "Terminal excerpt: izu refuses to land the agent's change because its check failed on the merged code, and izu log main still shows Add banner; after the change is redone on the latest main, the same land command reports Landed main"
-    caption: "Excerpt of real output from izu (commit 1c2b328). First, a land is blocked because the check failed on the merged code, so main stays at Add banner. Then, redone on the latest main, the same check passes and it lands. ⋮ marks skipped lines; long lines wrap."
+    caption: "Excerpt of real output from izu (commit 1c2b328). First, a land is blocked because the check failed on the merged code, so main stays at Add banner. Then, redone on the latest main, the same check passes and it lands. Vertical dots mark skipped lines; long lines wrap."
 draftBody: false
 ---
 
