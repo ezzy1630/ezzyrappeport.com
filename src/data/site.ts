@@ -1,5 +1,5 @@
 /**
- * Identity and links. Every string here was chosen by Ezzy (Fri 27 Nov 2026; email changed to me@ezzyrappeport.com on Sat 28 Nov).
+ * Identity and links. Every string here was chosen by Ezzy (Fri 27 Nov 2026; email changed to me@ezzyrappeport.com and intro reworded by Ezzy on Sat 28 Nov).
  * Don't reword without asking him.
  */
 export const site = {
@@ -7,7 +7,7 @@ export const site = {
   shortName: 'Ezzy',
   url: 'https://www.ezzyrappeport.com',
   intro:
-    "Hi, I'm Ezzy. Double major at UC Santa Cruz, full-time engineer at Unruly, co-founder of Caveira. In between, I make open-source software with thousands of downloads.",
+    "Hi, I'm Ezzy. Double major at UC Santa Cruz, full-time engineer at Unruly, co-founder of Caveira. In between, I make open-source software, some of which now has thousands of downloads.",
   facts: [
     'Software Engineer at Unruly',
     'Co-founder of Caveira, with Justin Lee',
