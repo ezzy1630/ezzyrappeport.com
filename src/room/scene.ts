@@ -1,0 +1,894 @@
+/**
+ * The room as a pure function of state: drawScene(pix, layout, state) writes palette indices.
+ * The same code renders the build-time poster (no JS) and every animated frame in the browser.
+ */
+import { Pix, type Sprite } from './gfx.ts';
+import { C, LIGHT, type Phase } from './palette.ts';
+import { text, wrap } from './font.ts';
+import type { Weather } from './sky.ts';
+import * as E from './sprites/ezzy.ts';
+import * as O from './sprites/objects.ts';
+import * as F from './sprites/furniture.ts';
+
+export type ObjectId =
+  | 'downright' | 'caveira' | 'monkeyclaw' | 'kutta' | 'etch' | 'dishwatch' | 'argyph'
+  | 'flowe' | 'coops' | 'mathpilot';
+export type Rect = readonly [number, number, number, number];
+type Pt = readonly [number, number];
+
+export interface Spot {
+  /** Where the object is drawn (sprite top-left, core coordinates). */
+  at: Pt;
+  /** Second anchor for two-part objects (Dish Watch's rack, Etch's board). */
+  at2?: Pt;
+  /** Tight bounds: the future camera zoom target and the pop-in anchor. */
+  box: Rect;
+  /** Pointer and focus area; generous on purpose. */
+  hit: Rect;
+  /** Where the paper tag's string is pinned. */
+  tag: Pt;
+  /** Tag string length in art pixels (tags hang at different heights so they don't collide). */
+  drop?: number;
+  /** This object doubles as the room's lamp after dark. */
+  lamp?: boolean;
+  /** Catches a little light after dark, so it never sinks into the shadows. */
+  glow?: boolean;
+}
+
+export interface Layout {
+  name: 'wide' | 'tall';
+  /** Core composition size. The canvas may be wider; extra columns extend the walls and floor. */
+  w: number;
+  h: number;
+  floor: number;
+  deskY: number;
+  desk: readonly [number, number];
+  ezzy: Pt;
+  imac: Pt;
+  keyboard: Pt;
+  lamp: Pt;
+  window: Rect;
+  spots: Partial<Record<ObjectId, Spot>>;
+  furniture(p: Pix, ox: number, st: SceneState): void;
+  /** Where the room pins the selection card (top edge, core y). */
+  cardY: number;
+}
+
+export type EzzyPose = 'type' | 'glance' | 'wave';
+
+export interface SceneState {
+  t: number;
+  phase: Phase;
+  weather: Weather | null;
+  /** Objects on the desk right now, with their appear/disappear animation start time. */
+  objects: Map<ObjectId, { in: boolean; t0: number }>;
+  /** The object being hovered, focused or selected. */
+  active: ObjectId | null;
+  /** When `active` last changed, for one-shot reactions. */
+  activeT0: number;
+  ezzy: EzzyPose;
+  /** Typing frame toggles while true. */
+  typing: boolean;
+  /** Commit text typed so far (characters) on the idle screen. */
+  commit: { repo: string; message: string } | null;
+  typed: number;
+  stars: boolean;
+  still: boolean;
+}
+
+export function staticState(phase: Phase = 'day', ids: ObjectId[] = []): SceneState {
+  return {
+    t: 0, phase, weather: null, active: null, activeT0: 0, ezzy: 'type', typing: false,
+    commit: null, typed: 0, stars: false, still: true,
+    objects: new Map(ids.map((id) => [id, { in: true, t0: -1e9 }])),
+  };
+}
+
+const k = C.k;
+
+/* ------------------------------------------------------------------ helpers */
+
+function outlineRect(p: Pix, x: number, y: number, w: number, h: number, fill: number, edge = k) {
+  p.rect(x, y, w, h, edge);
+  p.rect(x + 1, y + 1, w - 2, h - 2, fill);
+}
+
+function shelf(p: Pix, x: number, y: number, w: number) {
+  p.hline(x, y - 1, w, k);
+  p.hline(x, y, w, C.q);
+  p.hline(x, y + 1, w, C.o);
+  p.hline(x, y + 2, w, k);
+  p.vline(x, y - 1, 4, k);
+  p.vline(x + w - 1, y - 1, 4, k);
+  for (const bx of [x + 3, x + w - 6]) {
+    p.rect(bx, y + 3, 3, 1, k);
+    p.rect(bx + 1, y + 4, 2, 2, k);
+    p.px(bx + 1, y + 3, C.K);
+  }
+}
+
+/** Wall, baseboard and plank floor across the whole canvas width. Planks run toward the viewer. */
+function room(p: Pix, floor: number, vx: number) {
+  p.rect(0, 0, p.w, floor, C.W);
+  p.hline(0, 0, p.w, C.V);
+  p.hline(0, floor - 4, p.w, C.V);
+  p.rect(0, floor - 3, p.w, 2, C.p);
+  p.hline(0, floor - 1, p.w, C.P);
+  p.rect(0, floor, p.w, p.h - floor, C.o);
+  p.hline(0, floor, p.w, C.O);
+  const depth = p.h - floor;
+  for (let y = floor + 1; y < p.h; y++) {
+    const d = (y - floor) / depth;
+    const spread = 9 + d * 7;
+    // Seams fan out from a point above the back wall, so the floor recedes.
+    for (let i = -24; i <= 24; i++) {
+      const x = Math.round(vx + i * spread);
+      if (x >= 0 && x < p.w) p.px(x, y, C.O);
+    }
+    // Staggered plank ends.
+    const row = Math.floor((y - floor) / 9);
+    if ((y - floor) % 9 === 0) {
+      for (let i = -24; i <= 24; i++) {
+        if ((i + row) % 3 !== 0) continue;
+        const x = Math.round(vx + i * spread);
+        const len = Math.round(spread);
+        for (let j = 1; j < len; j++) if (x + j >= 0 && x + j < p.w) p.px(x + j, y, C.O);
+      }
+    }
+  }
+}
+
+function desk(p: Pix, x0: number, x1: number, y: number, floor: number) {
+  const w = x1 - x0;
+  p.hline(x0, y - 1, w, k);
+  p.hline(x0, y, w, C.q);
+  p.rect(x0, y + 1, w, 2, C.o);
+  p.hline(x0, y + 3, w, C.O);
+  p.hline(x0, y + 4, w, k);
+  p.vline(x0, y - 1, 5, k);
+  p.vline(x1 - 1, y - 1, 5, k);
+  const legBottom = floor + 7;
+  for (const lx of [x0 + 2, x1 - 6]) {
+    p.rect(lx, y + 5, 4, legBottom - y - 5, k);
+    p.rect(lx + 1, y + 5, 2, legBottom - y - 6, C.O);
+    p.vline(lx + 2, y + 5, legBottom - y - 6, C.o);
+  }
+}
+
+function rug(p: Pix, cx: number, y0: number, y1: number, halfTop: number) {
+  for (let y = y0; y < y1; y++) {
+    const half = halfTop + Math.round((y - y0) * 0.45);
+    for (let x = cx - half; x <= cx + half; x++) {
+      const edge = y === y0 || y === y1 - 1 || x === cx - half || x === cx + half;
+      const stripe = y === y0 + 2 || y === y1 - 3;
+      p.px(x, y, edge ? C.G : stripe ? C.p : C.g);
+    }
+    if (y % 2 === 0) (p.px(cx - half - 1, y, C.p), p.px(cx + half + 1, y, C.p));
+  }
+}
+
+/* ------------------------------------------------------------------ window */
+
+function drawWindow(p: Pix, x: number, y: number, w: number, h: number, st: SceneState) {
+  outlineRect(p, x, y, w, h, C.p);
+  p.vline(x + w - 2, y + 1, h - 2, C.P);
+  p.hline(x + 1, y + h - 2, w - 2, C.P);
+  const gx = x + 3, gy = y + 3, gw = w - 6, gh = h - 6;
+  p.rect(gx - 1, gy - 1, gw + 2, gh + 2, k);
+  drawView(p, gx, gy, gw, gh, st);
+  // Mullion and transom.
+  const mx = gx + (gw >> 1);
+  p.rect(mx - 1, gy, 3, gh, k);
+  p.vline(mx, gy, gh, C.p);
+  // Sill.
+  p.rect(x - 3, y + h, w + 6, 4, k);
+  p.hline(x - 2, y + h, w + 4, C.p);
+  p.rect(x - 2, y + h + 1, w + 4, 2, C.P);
+}
+
+function drawView(p: Pix, gx: number, gy: number, gw: number, gh: number, st: SceneState) {
+  const { phase, weather, t } = st;
+  const hz = gy + Math.round(gh * 0.56);
+  const night = phase === 'night';
+  const dusk = phase === 'dusk';
+  const grey = weather === 'rain' || weather === 'fog';
+  // Sky in hard bands; no dithering.
+  const bands: number[] = night
+    ? [C.D, C.D, C.D, C.B]
+    : dusk
+      ? grey ? [C.K, C.K, C.V, C.V] : [C.B, C.q, C.y, C.r]
+      : phase === 'morning'
+        ? grey ? [C.m, C.m, C.P, C.P] : [C.b, C.b, C.p, C.y]
+        : grey ? [C.m, C.m, C.P, C.P] : [C.b, C.b, C.b, C.p];
+  const sh = hz - gy;
+  for (let yy = gy; yy < hz; yy++) {
+    const f = (yy - gy) / sh;
+    const c = bands[f < 0.45 ? 0 : f < 0.7 ? 1 : f < 0.88 ? 2 : 3];
+    p.hline(gx, yy, gw, c);
+  }
+  // Sun, moon, stars.
+  if (!grey) {
+    if (night) {
+      const stars: Pt[] = [[3, 2], [9, 5], [15, 1], [22, 4], [28, 2], [35, 6], [41, 3], [47, 1], [53, 5], [58, 2], [12, 9], [31, 9], [44, 8], [63, 7]];
+      stars.forEach(([sx, sy], i) => {
+        if (sx < gw && gy + sy < hz - 2 && (st.still || (Math.floor(t / 900) + i * 5) % 11 !== 0)) p.px(gx + sx, gy + sy, C.L);
+      });
+      const mx = gx + gw - 12;
+      p.rect(mx, gy + 2, 3, 4, C.L);
+      p.px(mx + 3, gy + 2, C.L);
+      p.px(mx + 3, gy + 5, C.L);
+      p.vline(mx - 1, gy + 3, 2, C.L);
+    } else if (dusk) {
+      const sx = gx + Math.round(gw * 0.62);
+      p.rect(sx - 2, hz - 3, 6, 3, C.L);
+      p.hline(sx - 1, hz - 4, 4, C.L);
+    } else if (phase === 'morning') {
+      const sx = gx + gw - 16, sy = hz - 7;
+      p.rect(sx, sy, 4, 4, C.L);
+      p.hline(sx + 1, sy - 1, 2, C.L);
+    }
+  }
+  // Clouds drift slowly.
+  if (weather === 'cloudy' || (!weather && !night)) {
+    const n = weather === 'cloudy' ? 3 : 1;
+    for (let i = 0; i < n; i++) {
+      const span = gw + 24;
+      const cx = gx - 12 + ((Math.floor((st.still ? 0 : t) / 220) + i * 29 + 10) % span);
+      const cy = gy + 3 + i * 4;
+      const col = night ? C.K : dusk ? C.y : C.p;
+      for (let j = 0; j < 9; j++) if (cx + j >= gx && cx + j < gx + gw) p.px(cx + j, cy + 1, col);
+      for (let j = 2; j < 7; j++) if (cx + j >= gx && cx + j < gx + gw) p.px(cx + j, cy, col);
+    }
+  }
+  // Sea.
+  const sea = night ? C.D : dusk && !grey ? C.B : C.B;
+  p.rect(gx, hz, gw, gh - (hz - gy), sea);
+  p.hline(gx, hz, gw, night ? C.B : grey ? C.m : C.b);
+  const glints = night ? C.K : dusk ? C.y : C.b;
+  for (let i = 0; i < 9; i++) {
+    const yy = hz + 2 + ((i * 3) % (gh - (hz - gy) - 2));
+    const xx = gx + ((i * 17 + Math.floor((st.still ? 0 : t) / 1400) * (i % 2 ? 1 : -1) * 2) % gw + gw) % gw;
+    p.hline(xx, yy, 3, glints);
+  }
+  // Moon or sun path on the water.
+  if (!grey && (night || dusk)) {
+    const px0 = night ? gx + gw - 12 : gx + Math.round(gw * 0.62) - 1;
+    for (let yy = hz + 2; yy < gy + gh; yy += 2) p.hline(px0 + ((yy >> 1) % 2), yy, 3, night ? C.L : C.y);
+  }
+  // Cliff with a cypress and the lighthouse, on the left.
+  const cl = gx;
+  for (let yy = hz - 6; yy < gy + gh; yy++) {
+    const reach = Math.min(gw * 0.34, 8 + (yy - (hz - 6)) * 1.6);
+    p.hline(cl, yy, Math.round(reach), yy === hz - 6 ? C.g : C.G);
+    p.px(cl + Math.round(reach), yy, C.O);
+  }
+  // Cypress.
+  const tx = cl + 3, ty = hz - 13;
+  p.rect(tx, ty + 2, 7, 3, C.G);
+  p.rect(tx + 1, ty + 1, 5, 1, C.G);
+  p.rect(tx + 4, ty, 4, 2, C.G);
+  p.rect(tx + 6, ty + 3, 3, 2, C.G);
+  p.vline(tx + 3, ty + 5, 3, C.n);
+  // Lighthouse.
+  const lx = cl + 11, ly = hz - 12;
+  p.rect(lx, ly + 2, 3, 5, C.p);
+  p.hline(lx, ly + 4, 3, C.r);
+  p.rect(lx, ly, 3, 2, C.k);
+  const beam = night && (st.still || Math.floor(t / 1500) % 2 === 0);
+  p.px(lx + 1, ly + 1, night ? C.L : C.y);
+  if (beam) {
+    p.hline(lx + 3, ly + 1, 3, C.L);
+  }
+  // The wharf on the right: a long low deck on pilings, with a few buildings.
+  const wy = hz + 3;
+  const wx = gx + Math.round(gw * 0.52);
+  p.hline(wx, wy, gx + gw - wx, C.O);
+  for (let xx = wx + 1; xx < gx + gw; xx += 4) p.vline(xx, wy + 1, 2, C.n);
+  p.rect(wx + 6, wy - 2, 4, 2, C.r);
+  p.rect(wx + 12, wy - 3, 6, 3, C.p);
+  p.rect(wx + 20, wy - 2, 3, 2, C.q);
+  if (night) {
+    for (const xx of [wx + 7, wx + 13, wx + 16, wx + 21]) p.px(xx, wy - 1, C.L);
+  }
+  // Fog: a marine layer that swallows the horizon.
+  if (weather === 'fog') {
+    for (let yy = hz - 5; yy < hz + 6; yy++) {
+      const band = yy % 2 === 0 || Math.abs(yy - hz) < 3;
+      if (band) p.hline(gx, yy, gw, night ? C.K : C.P);
+    }
+    const drift = Math.floor((st.still ? 0 : t) / 300) % gw;
+    for (let i = 0; i < 3; i++) p.hline(gx + ((drift + i * 19) % gw), hz - 7 + i * 6, 10, night ? C.K : C.p);
+  }
+  // Rain: streaks on the glass.
+  if (weather === 'rain') {
+    const tt = st.still ? 0 : t;
+    for (let i = 0; i < 14; i++) {
+      const xx = gx + ((i * 11 + 3) % gw);
+      const yy = gy + ((Math.floor(tt / 40) * 2 + i * 7) % gh);
+      for (let j = 0; j < 3; j++) if (yy + j < gy + gh) p.px(xx - j, yy + j, night ? C.m : C.p);
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ objects */
+
+type Draw = (p: Pix, s: Spot, st: SceneState, on: number, since: number, x: number, y: number) => void;
+
+const blink = (t: number, period: number) => Math.floor(t / period) % 2 === 0;
+
+const DRAW: Record<ObjectId, Draw> = {
+  downright(p, s, st, on, since, x, y) {
+    p.blit(O.NOTEBOOK, x, y);
+    if (st.stars) {
+      // A gold star sticker on the cover corner, only when there's a real star count to go with it.
+      const sx = x + 19, sy = y + 6;
+      p.px(sx + 2, sy, k);
+      p.rect(sx + 1, sy + 1, 3, 1, C.y);
+      p.rect(sx, sy + 2, 5, 1, C.y);
+      p.px(sx + 1, sy + 3, C.y);
+      p.px(sx + 3, sy + 3, C.y);
+    }
+    if (on && !st.still) {
+      const ph = (since % 1100) / 1100;
+      if (ph < 0.18) p.blit(O.NOTEBOOK_FLIP[0], x, y - 7);
+      else if (ph < 0.36) p.blit(O.NOTEBOOK_FLIP[1], x, y - 7);
+    } else if (on) p.blit(O.NOTEBOOK_FLIP[0], x, y - 7);
+  },
+  caveira(p, s, st, on, since, x, y) {
+    p.blit(O.MUG, x, y);
+    if (on) {
+      const tt = st.still ? 600 : since;
+      for (let w = 0; w < 3; w++) {
+        const base = x + 3 + w * 3;
+        for (let j = 0; j < 9; j++) {
+          const life = ((tt / 90 + j + w * 3) % 12) / 12;
+          const yy = y - 2 - j;
+          const xx = base + Math.round(Math.sin((tt / 260) + j * 0.7 + w) * 1.2);
+          if (life < 0.75 && (j + w) % 2 === 0) p.px(xx, yy, C.p);
+        }
+      }
+    }
+  },
+  monkeyclaw(p, s, st, on, since, x, y) {
+    p.blit(O.TROPHY, x, y);
+    const [jx, jy] = s.at2 ?? [x + 20, y + 12];
+    p.blit(O.JETSON, jx, jy);
+    // A glint sweeps the cup: on hover, and once in a while on its own.
+    const period = on ? 1300 : 7000;
+    const ph = st.still ? (on ? 0.45 : -1) : ((on ? since : st.t) % period) / 600;
+    if (ph >= 0 && ph <= 1) {
+      const d = Math.round(-4 + ph * 22);
+      for (let yy = 0; yy < 14; yy++)
+        for (const dx of [0, 1]) {
+          const xx = d + dx - yy + 6;
+          const c = p.get(x + xx, y + yy);
+          if (c === C.y || c === C.Y) p.px(x + xx, y + yy, C.L);
+        }
+    }
+    if (on) {
+      const tw = st.still ? 1 : Math.floor(since / 160) % 4;
+      const sx = x + 16, sy = y - 1;
+      if (tw !== 3) {
+        p.px(sx, sy, C.L);
+        if (tw > 0) (p.px(sx - 1, sy, C.L), p.px(sx + 1, sy, C.L), p.px(sx, sy - 1, C.L), p.px(sx, sy + 1, C.L));
+        if (tw === 1) (p.px(sx - 2, sy, C.L), p.px(sx + 2, sy, C.L), p.px(sx, sy - 2, C.L), p.px(sx, sy + 2, C.L));
+      }
+    }
+  },
+  kutta(p, s, st, on, since, x, y) {
+    // Test section: a pale blue field behind the glass.
+    p.rect(x + 9, y + 2, 34, 13, C.b);
+    // Calm streamlines over the car.
+    const speed = on ? 0.06 : 0.012;
+    const tt = st.still ? 0 : st.t;
+    const lanes = [3, 6, 9, 12];
+    for (const [li, ly] of lanes.entries()) {
+      for (let xx = 0; xx < 34; xx++) {
+        const cx = xx - 21;
+        const bump = Math.round(Math.max(0, 1 - (cx * cx) / 70) * (ly >= 9 ? -3 : ly >= 6 ? -2 : -1));
+        const ph = (xx - tt * speed + li * 5) % 10;
+        const solid = ((ph + 10) % 10) < (on ? 4 : 6);
+        if (solid && (li !== 3 || cx < -7 || cx > 8)) p.px(x + 9 + xx, y + ly + bump, C.p);
+      }
+    }
+    p.blit(O.TUNNEL, x, y);
+    // Fan blades turn.
+    const f = st.still ? 0 : Math.floor(st.t / (on ? 60 : 240)) % 2;
+    for (let j = 0; j < 4; j++) {
+      p.px(x + 3 + (f ? 0 : 1), y + 4 + j * 3, C.m);
+      p.px(x + 5 - (f ? 0 : 1), y + 5 + j * 3, C.m);
+    }
+  },
+  etch(p, s, st, on, since, x, y) {
+    const [bx, by] = s.at2 ?? [x, y + 24];
+    p.blit(O.BOARD, bx, by);
+    if (on) {
+      // Signals run along the traces.
+      const n = st.still ? 3 : Math.floor(since / 90);
+      for (let i = 0; i < 3; i++) {
+        const pos = (n + i * 6) % 18;
+        p.px(bx + pos, by + 1 + (i % 2) * 4, C.L);
+      }
+      p.px(bx + 8, by + 3, C.L);
+    }
+    p.blit(O.MAGNIFIER, x, y, true);
+    if (s.lamp && (st.phase === 'night' || st.phase === 'dusk')) on = 1;
+    // Lens: glass by day, a lit ring when on.
+    const lx = x + O.MAGNIFIER.w - 16, ly = y + 2;
+    for (let j = 0; j < 5; j++) p.hline(lx + 3, ly + 1 + j, 10, on ? C.L : C.b);
+    p.px(lx + 4, ly + 1, C.p);
+    p.px(lx + 5, ly + 1, C.p);
+    if (on) for (let i = 0; i < 12; i++) p.px(lx + 2 + i, ly + 7, C.L);
+  },
+  dishwatch(p, s, st, on, since, x, y) {
+    const [rx, ry] = s.at2 ?? [x - 30, y + 20];
+    p.blit(O.DISHRACK, rx, ry);
+    p.blit(O.CAMERA, x, y);
+    const lit = st.still ? true : on ? blink(since, 140) : blink(st.t, 1000);
+    p.px(x + 7, y, lit ? C.X : C.K);
+    p.px(x + 8, y, lit ? C.X : C.K);
+    if (on) {
+      // A detection box around the plates, drawn in marching ants.
+      const bx = rx + 7, by = ry - 1, bw = 16, bh = 12;
+      const ant = st.still ? 0 : Math.floor(since / 120) % 2;
+      for (let i = 0; i < bw; i++) {
+        if ((i + ant) % 3 !== 2) (p.px(bx + i, by, C.X), p.px(bx + i, by + bh - 1, C.X));
+      }
+      for (let j = 0; j < bh; j++) {
+        if ((j + ant) % 3 !== 2) (p.px(bx, by + j, C.X), p.px(bx + bw - 1, by + j, C.X));
+      }
+      p.rect(bx, by - 3, 7, 3, C.X);
+    }
+  },
+  argyph(p, s, st, on, since, x, y) {
+    p.blit(O.CORKBOARD, x, y);
+    // The terminal sticky's cursor.
+    const cur = st.still || blink(on ? since : st.t, on ? 260 : 700);
+    p.hline(x + 24, y + 8, 3, cur ? C.E : C.k);
+    if (on) {
+      // The top-left card lifts off the board a little.
+      const lift = st.still ? 1 : Math.round((Math.sin(since / 140) + 1) / 2 + 0.3);
+      if (lift) {
+        p.rect(x + 4, y + 3, 11, 9, C.k);
+        p.rect(x + 5, y + 2, 9, 1, k);
+        for (let j = 0; j < 7; j++) p.hline(x + 5, y + 3 + j, 9, j % 2 ? C.P : C.p);
+        p.px(x + 9, y + 3, C.r);
+        p.hline(x + 5, y + 11, 10, C.O);
+      }
+    }
+  },
+  flowe(p, s, st, on, since, x, y) {
+    // It buzzes and wakes: FlowE's white swirl on black.
+    const jit = on && !st.still && since < 420 ? (Math.floor(since / 50) % 2 ? 1 : -1) : 0;
+    p.blit(O.PHONE, x + jit, y);
+    if (on)
+      for (let j = 2; j < 8; j++)
+        for (let i = 2; i < 6; i++) {
+          const v = p.get(x + i + jit, y + j);
+          p.px(x + i + jit, y + j, v === C.p ? C.L : k);
+        }
+  },
+  coops(p, s, st, on, since, x, y) {
+    p.blit(O.MAP, x, y);
+    if (on) {
+      const path: Pt[] = [[3, 8], [4, 7], [5, 6], [6, 5], [7, 5], [8, 6], [9, 7], [10, 7], [11, 6], [12, 5], [12, 4], [11, 3]];
+      const n = st.still ? 0 : Math.floor(since / 160);
+      for (let i = 0; i < 3; i++) {
+        const [px, py] = path[(n + i * 4) % path.length];
+        p.px(x + px + 1, y + py + 1, i === 0 ? C.r : C.y);
+      }
+    }
+  },
+  mathpilot(p, s, st, on, since, x, y) {
+    p.blit(O.BOOK, x + (on ? -1 : 0), y - (on ? 2 : 0));
+  },
+};
+
+/** z-order: wall things first, then desk things back to front. */
+const ORDER: ObjectId[] = ['argyph', 'coops', 'mathpilot', 'dishwatch', 'monkeyclaw', 'kutta', 'etch', 'flowe', 'caveira', 'downright'];
+
+/* ------------------------------------------------------------------ Ezzy */
+
+function drawEzzy(p: Pix, L: Layout, st: SceneState, ox: number) {
+  // (x, y) is the top of his shoulders; the seat is 13 rows lower.
+  const [x0, y0] = L.ezzy;
+  const x = x0 + ox, y = y0;
+  p.blit(E.CHAIR, x - 4, y + 3);
+  p.blit(E.BODY, x, y);
+  const t = st.t;
+  if (st.ezzy === 'wave') {
+    const f = st.still ? 0 : Math.floor(t / 220) % 2;
+    p.blit(E.HEAD_SMILE, x - 2, y - 17);
+    p.blit(E.ARM_WAVE[f], x + 9, y - 14);
+    return;
+  }
+  const f = st.typing && !st.still ? Math.floor(t / 130) % 2 : 0;
+  p.blit(E.ARM_TYPE[f], x + 5, y + 2);
+  if (st.ezzy === 'glance') p.blit(E.HEAD_FRONT, x - 2, y - 17);
+  else p.blit(E.HEAD_SIDE, x - 3, y - 17);
+}
+
+/* ------------------------------------------------------------------ Mac screen */
+
+const SCREEN_ART: Partial<Record<ObjectId, (p: Pix, x: number, y: number, st: SceneState, since: number) => void>> = {
+  downright(p, x, y) {
+    p.rect(x + 3, y + 2, 26, 16, C.p);
+    p.hline(x + 3, y + 2, 26, C.P);
+    for (const [i, c] of [C.r, C.y, C.g].entries()) p.px(x + 4 + i * 2, y + 2, c);
+    text(p, '#', x + 5, y + 5, C.D);
+    p.hline(x + 10, y + 7, 12, C.k);
+    for (let j = 0; j < 3; j++) p.hline(x + 5, y + 11 + j * 2, j === 1 ? 14 : 19, C.m);
+    p.hline(x + 5, y + 13, 5, C.B);
+  },
+  caveira(p, x, y) {
+    const cx = x + 10, cy = y + 3;
+    p.rect(cx + 1, cy, 10, 12, C.p);
+    p.rect(cx, cy + 1, 12, 10, C.p);
+    p.rect(cx + 4, cy + 3, 5, 6, C.k);
+    p.rect(cx + 3, cy + 4, 7, 4, C.k);
+    p.hline(cx + 5, cy + 2, 3, C.k);
+  },
+  monkeyclaw(p, x, y, st, since) {
+    const fixed = st.still || since % 2400 > 1100;
+    // A shield that goes from breached to fixed.
+    const sx = x + 4, sy = y + 3;
+    p.rect(sx, sy, 9, 8, fixed ? C.g : C.X);
+    p.rect(sx + 1, sy + 8, 7, 2, fixed ? C.g : C.X);
+    p.rect(sx + 3, sy + 10, 3, 1, fixed ? C.g : C.X);
+    if (fixed) {
+      p.px(sx + 2, sy + 5, C.p); p.px(sx + 3, sy + 6, C.p); p.px(sx + 4, sy + 5, C.p); p.px(sx + 5, sy + 4, C.p); p.px(sx + 6, sy + 3, C.p);
+    } else {
+      p.px(sx + 4, sy + 2, C.p); p.px(sx + 3, sy + 4, C.p); p.px(sx + 5, sy + 5, C.p); p.px(sx + 4, sy + 7, C.p);
+    }
+    text(p, '1ST', x + 16, y + 4, C.y);
+    p.hline(x + 16, y + 11, 11, C.y);
+  },
+  kutta(p, x, y) {
+    const bands = [C.D, C.B, C.b, C.g, C.y, C.r];
+    for (let j = 0; j < 16; j++)
+      for (let i = 0; i < 28; i++) {
+        const dx = i - 15, dy = (j - 11) * 1.8;
+        const r = Math.sqrt(dx * dx + dy * dy);
+        p.px(x + 2 + i, y + 2 + j, bands[Math.max(0, Math.min(5, 5 - Math.floor(r / 3)))]);
+      }
+    p.rect(x + 9, y + 11, 14, 3, C.k);
+    p.rect(x + 13, y + 9, 6, 2, C.k);
+  },
+  etch(p, x, y) {
+    p.rect(x + 3, y + 2, 26, 16, C.G);
+    p.rect(x + 11, y + 6, 10, 8, C.k);
+    for (let i = 0; i < 4; i++) {
+      p.hline(x + 4, y + 7 + i * 2, 7, C.y);
+      p.hline(x + 21, y + 7 + i * 2, 7, C.y);
+    }
+    p.rect(x + 13, y + 8, 6, 4, C.K);
+  },
+  dishwatch(p, x, y, st, since) {
+    p.rect(x + 2, y + 2, 28, 16, C.K);
+    p.rect(x + 2, y + 13, 28, 5, C.m);
+    for (const px of [6, 10, 14]) (p.rect(x + px, y + 7, 3, 7, C.p), p.vline(x + px + 2, y + 7, 7, C.P));
+    p.rect(x + 20, y + 10, 5, 4, C.b);
+    const ant = st.still ? 0 : Math.floor(since / 150) % 2;
+    for (let i = 0; i < 13; i++) if ((i + ant) % 3 !== 2) (p.px(x + 5 + i, y + 5, C.X), p.px(x + 5 + i, y + 15, C.X));
+    for (let j = 0; j < 11; j++) if ((j + ant) % 3 !== 2) (p.px(x + 5, y + 5 + j, C.X), p.px(x + 17, y + 5 + j, C.X));
+    if (blink(st.t, 500) || st.still) p.rect(x + 26, y + 3, 2, 2, C.X);
+  },
+  argyph(p, x, y, st) {
+    text(p, '>', x + 3, y + 3, C.E);
+    text(p, 'ARGYPH', x + 7, y + 3, C.L);
+    const rows = [[5, 8], [7, 12], [9, 6], [7, 10], [9, 9]];
+    rows.forEach(([ix, w], i) => {
+      p.px(x + ix - 2, y + 10 + i * 2, C.E);
+      p.hline(x + ix, y + 10 + i * 2, w, i % 2 ? C.L : C.m);
+    });
+    if (st.still || blink(st.t, 400)) p.rect(x + 3, y + 10 + 5 * 2, 3, 1, C.L);
+  },
+  flowe(p, x, y) {
+    text(p, 'TODAY', x + 3, y + 3, C.L);
+    for (let i = 0; i < 4; i++) {
+      p.rect(x + 3, y + 10 + i * 2, 1, 1, i < 2 ? C.g : C.m);
+      p.hline(x + 6, y + 10 + i * 2, 8 + ((i * 5) % 9), i < 2 ? C.m : C.L);
+    }
+  },
+  coops(p, x, y, st, since) {
+    p.rect(x + 2, y + 2, 28, 16, C.g);
+    p.rect(x + 2, y + 13, 9, 5, C.B);
+    for (const [hx, hy] of [[8, 5], [18, 4], [23, 10], [14, 11]] as Pt[]) (p.rect(x + hx, y + hy, 3, 2, C.p), p.hline(x + hx, y + hy - 1, 3, C.r));
+    const n = st.still ? 0 : Math.floor(since / 200) % 10;
+    p.px(x + 10 + n, y + 8, C.k);
+  },
+  mathpilot(p, x, y) {
+    text(p, '∫'.length ? 'F(X)' : '', x + 3, y + 3, C.L);
+    for (let i = 0; i < 24; i++) p.px(x + 4 + i, y + 14 - Math.round(Math.sin(i / 4) * 3), C.E);
+  },
+};
+
+function drawScreen(p: Pix, L: Layout, st: SceneState, ox: number) {
+  const x = L.imac[0] + ox + F.SCREEN.x, y = L.imac[1] + F.SCREEN.y;
+  const { w, h } = F.SCREEN;
+  p.rect(x, y, w, h, k);
+  const art = st.active && SCREEN_ART[st.active];
+  if (art) {
+    art(p, x, y, st, st.t - st.activeT0);
+    return;
+  }
+  if (st.commit) {
+    // The latest public commit, typed out as he types.
+    text(p, '~/' + st.commit.repo, x + 2, y + 2, C.E, x + w - 1);
+    const lines = wrap(st.commit.message, 7);
+    let left = st.still ? Infinity : st.typed;
+    let cy = y + 9;
+    for (const line of lines.slice(0, 2)) {
+      const part = line.slice(0, Math.max(0, left));
+      left -= line.length + 1;
+      const end = text(p, part, x + 2, cy, C.L, x + w - 1);
+      if (left < 0 && (st.still || blink(st.t, 400))) p.rect(end, cy, 3, 5, C.L);
+      if (left < 0) break;
+      cy += 6;
+    }
+    return;
+  }
+  // No real commit to show: abstract code, scrolling as he types.
+  const scroll = st.still ? 0 : Math.floor(st.typed / 6);
+  for (let i = 0; i < 6; i++) {
+    const n = i + scroll;
+    const ind = (n * 7) % 3;
+    const len = 6 + ((n * 13) % 15);
+    const col = [C.E, C.L, C.y, C.g][(n * 5) % 4];
+    p.hline(x + 2 + ind * 2, y + 2 + i * 3, Math.min(len, w - 4 - ind * 2), col);
+  }
+}
+
+/* ------------------------------------------------------------------ appear / disappear */
+
+const scratch = new Map<string, Pix>();
+function scratchPix(w: number, h: number): Pix {
+  const key = w + 'x' + h;
+  let s = scratch.get(key);
+  if (!s) scratch.set(key, (s = new Pix(w, h)));
+  s.d.fill(0);
+  return s;
+}
+
+/** Returns [dy, sx, sy, dust] for an object's appear/disappear animation, or null when hidden. */
+function popTransform(o: { in: boolean; t0: number }, t: number, still: boolean): [number, number, number, number] | null {
+  const e = t - o.t0;
+  if (o.in) {
+    if (still || e > 760) return [0, 1, 1, 0];
+    if (e < 240) {
+      const k2 = e / 240;
+      return [Math.round(-30 * (1 - k2 * k2)), 0.9, 1.1, 0];
+    }
+    const k3 = (e - 240) / 520;
+    const sq = Math.exp(-k3 * 5) * Math.cos(k3 * 14);
+    return [0, 1 + 0.16 * sq, 1 - 0.2 * sq, k3 < 0.5 ? k3 : 0];
+  }
+  if (still || e > 200) return null;
+  const k4 = e / 200;
+  return [0, 1 + 0.25 * k4, 1 - k4, 0];
+}
+
+/* ------------------------------------------------------------------ the scene */
+
+export function drawScene(p: Pix, L: Layout, st: SceneState) {
+  const ox = Math.floor((p.w - L.w) / 2);
+  p.d.fill(0);
+  room(p, L.floor, L.ezzy[0] + ox + 20);
+  L.furniture(p, ox, st);
+  for (const id of ORDER) {
+    const s = L.spots[id];
+    const o = st.objects.get(id);
+    if (!s || !o) continue;
+    const tf = popTransform(o, st.t, st.still);
+    if (!tf) continue;
+    const on = st.active === id ? 1 : 0;
+    const since = st.t - st.activeT0;
+    const [dy, sx, sy, dust] = tf;
+    const [bx, by, bw, bh] = s.box;
+    if (sx === 1 && sy === 1) {
+      DRAW[id](p, s, st, on, since, s.at[0] + ox, s.at[1] + dy);
+      continue;
+    }
+    // Draw into scratch, then squash around the base.
+    const m = 16;
+    const sp = scratchPix(bw + m * 2, bh + m * 2);
+    const sh: Spot = { ...s, at2: s.at2 && [s.at2[0] - bx + m, s.at2[1] - by + m] };
+    DRAW[id](sp, sh, st, on, since, s.at[0] - bx + m, s.at[1] - by + m);
+    const spr: Sprite = { w: sp.w, h: sp.h, d: sp.d };
+    p.blitScaled(spr, bx + ox - m, by - m + dy, sx, sy);
+    if (dust > 0) {
+      const spread = Math.round(dust * 10);
+      for (const dir of [-1, 1]) {
+        const cx = bx + ox + (dir < 0 ? -1 : bw) + dir * spread;
+        p.px(cx, by + bh - 2, C.P);
+        p.px(cx + dir, by + bh - 3, C.P);
+      }
+    }
+  }
+  p.blit(F.IMAC, L.imac[0] + ox, L.imac[1]);
+  p.blit(F.KEYBOARD, L.keyboard[0] + ox, L.keyboard[1]);
+  drawEzzy(p, L, st, ox);
+  drawScreen(p, L, st, ox);
+}
+
+/* ------------------------------------------------------------------ light */
+
+/** Light mask: lamp pool at night and dusk, sun patch by day, true color for screens. */
+export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | null): Uint8Array {
+  const H = L.h;
+  const ox = Math.floor((W - L.w) / 2);
+  const m = new Uint8Array(W * H);
+  const [wx, wy, ww, wh] = L.window;
+  const inWindow = (x: number, y: number) => x >= wx + ox && x < wx + ox + ww && y >= wy && y < wy + wh;
+  if (phase === 'night' || phase === 'dusk') {
+    const [lx0, ly] = L.lamp;
+    const lx = lx0 + ox;
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        let lv = 0;
+        if (y >= ly) {
+          const half = 7 + (y - ly) * 0.85;
+          const d = Math.abs(x + 0.5 - lx) - half;
+          lv = d <= 0 ? 2 : d <= 5 ? 1 : 0;
+        } else {
+          const d = Math.hypot((x - lx) / 2.2, (y - ly) / 1.2);
+          lv = d < 5 ? 2 : d < 8 ? 1 : 0;
+        }
+        if (phase === 'dusk' && lv === 2) lv = 1;
+        if (inWindow(x, y)) lv = 0;
+        m[y * W + x] = lv;
+      }
+  } else {
+    // Window light falls down and to the left onto the floor.
+    for (let y = L.floor; y < H; y++) {
+      const depth = y - L.floor;
+      const x0 = wx + ox - 26 - depth * 0.7;
+      const x1 = wx + ox + ww - 30 - depth * 0.7;
+      const mid = Math.round((x0 + x1) / 2);
+      for (let x = Math.max(0, Math.round(x0)); x < Math.min(W, Math.round(x1)); x++) if (Math.abs(x - mid) > 1) m[y * W + x] = 3;
+    }
+  }
+  // The Mac screen lights itself, and a little of the desk in front of it at night.
+  const sx = L.imac[0] + ox + F.SCREEN.x, sy = L.imac[1] + F.SCREEN.y;
+  for (let y = sy; y < sy + F.SCREEN.h; y++) for (let x = sx; x < sx + F.SCREEN.w; x++) m[y * W + x] = LIGHT.screen;
+  if (phase === 'night') {
+    for (let y = sy - 3; y < L.deskY + 6; y++)
+      for (let x = sx - 5; x < sx + F.SCREEN.w + 5; x++) {
+        const i = y * W + x;
+        if (x >= 0 && x < W && y >= 0 && m[i] === 0) m[i] = 1;
+      }
+  }
+  if (phase === 'night' || phase === 'dusk') {
+    // Screen light on his face, and anything that should never go dark.
+    const [ex, ey] = L.ezzy;
+    for (let y = ey - 17; y < ey + 16; y++)
+      for (let x = ex + ox - 2; x < sx; x++) {
+        const i = y * W + x;
+        if (x >= 0 && x < W && y >= 0 && m[i] === 0) m[i] = 1;
+      }
+    for (const s of Object.values(L.spots)) {
+      if (!s?.glow) continue;
+      const [bx, by, bw, bh] = s.box;
+      for (let y = by - 2; y < by + bh; y++)
+        for (let x = bx + ox - 1; x < bx + ox + bw + 1; x++) {
+          const i = y * W + x;
+          if (x >= 0 && x < W && y >= 0 && m[i] < 2) m[i] = 2;
+        }
+    }
+  }
+  if (st?.active === 'etch' && L.spots.etch) {
+    const s = L.spots.etch;
+    const [bx, by, bw, bh] = s.box;
+    for (let y = by; y < by + bh + 2; y++) for (let x = bx + ox; x < bx + ox + bw; x++) if (m[y * W + x] < 2) m[y * W + x] = 2;
+  }
+  return m;
+}
+
+/* ------------------------------------------------------------------ layouts */
+
+const WIDE: Layout = {
+  name: 'wide',
+  w: 256,
+  h: 144,
+  floor: 104,
+  deskY: 86,
+  desk: [58, 206],
+  ezzy: [95, 75],
+  imac: [118, 54],
+  keyboard: [112, 82],
+  lamp: [136, 27],
+  window: [160, 8, 86, 50],
+  cardY: 108,
+  spots: {
+    argyph: { at: [64, 12], box: [64, 12, 40, 25], hit: [62, 10, 44, 30], tag: [84, 37], drop: 4 },
+    coops: { at: [110, 18], box: [110, 18, 18, 14], hit: [108, 16, 22, 18], tag: [119, 32], drop: 4 },
+    mathpilot: { at: [14, 31], box: [14, 31, 7, 15], hit: [12, 28, 11, 19], tag: [17, 46], drop: 3 },
+    dishwatch: { at: [40, 37], at2: [8, 65], box: [8, 37, 47, 43], hit: [4, 34, 54, 48], tag: [28, 80], drop: 4 },
+    monkeyclaw: { at: [165, 37], at2: [185, 49], box: [165, 37, 33, 21], hit: [162, 32, 38, 28], tag: [174, 62], drop: 3, glow: true },
+    kutta: { at: [208, 71], box: [208, 71, 47, 19], hit: [206, 66, 50, 26], tag: [231, 92], drop: 4 },
+    etch: { at: [60, 64], at2: [70, 79], box: [60, 64, 27, 22], hit: [58, 60, 30, 28], tag: [76, 91], drop: 9 },
+    flowe: { at: [156, 73], box: [156, 73, 8, 13], hit: [154, 68, 11, 19], tag: [160, 91], drop: 3 },
+    caveira: { at: [165, 73], box: [165, 73, 16, 13], hit: [164, 66, 17, 21], tag: [172, 91], drop: 9 },
+    downright: { at: [182, 75], box: [182, 75, 25, 11], hit: [181, 68, 25, 19], tag: [194, 91], drop: 3 },
+  },
+  furniture(p, ox, st) {
+    // Kitchenette on the left: shelf, counter, green cabinet, faucet.
+    shelf(p, ox + 4, 46, 54);
+    p.blit(F.PLANT, ox + 25, 34);
+    p.blit(F.BOOKS, ox + 4, 31);
+    const cy = 80;
+    p.hline(ox + 1, cy - 1, 58, k);
+    p.rect(ox + 1, cy, 58, 3, C.P);
+    p.hline(ox + 1, cy, 58, C.p);
+    p.hline(ox + 1, cy + 3, 58, k);
+    p.vline(ox + 1, cy - 1, 5, k);
+    p.vline(ox + 58, cy - 1, 5, k);
+    outlineRect(p, ox + 3, cy + 4, 54, 104 - cy - 3 + 5, C.g);
+    p.vline(ox + 30, cy + 5, 24, k);
+    for (const dx of [5, 32]) {
+      outlineRect(p, ox + dx, cy + 6, 23, 19, C.G);
+      p.rect(ox + dx + 2, cy + 8, 19, 15, C.g);
+    }
+    p.rect(ox + 26, cy + 14, 2, 4, C.m);
+    p.rect(ox + 34, cy + 14, 2, 4, C.m);
+    p.blit(F.FAUCET, ox + 46, cy - 9);
+    // Window, lamp, desk, credenza.
+    const [wx, wy, ww, wh] = WIDE.window;
+    drawWindow(p, wx + ox, wy, ww, wh, st);
+    p.blit(F.SUCCULENT, wx + ox + ww - 14, wy + wh - 7);
+    p.vline(WIDE.lamp[0] + ox, 0, 20, k);
+    p.blit(F.PENDANT, WIDE.lamp[0] + ox - 8, 19);
+    desk(p, WIDE.desk[0] + ox, WIDE.desk[1] + ox, WIDE.deskY, WIDE.floor);
+    const cx = 207 + ox;
+    outlineRect(p, cx, 90, 48, 22, C.O);
+    p.hline(cx + 1, 90, 46, C.q);
+    p.hline(cx + 1, 91, 46, C.o);
+    outlineRect(p, cx + 3, 94, 20, 15, C.o);
+    outlineRect(p, cx + 25, 94, 20, 15, C.o);
+    p.rect(cx + 20, 100, 1, 3, C.k);
+    p.rect(cx + 27, 100, 1, 3, C.k);
+    rug(p, 101 + ox, 106, 130, 22);
+  },
+};
+
+const TALL: Layout = {
+  name: 'tall',
+  w: 120,
+  h: 204,
+  floor: 156,
+  deskY: 138,
+  desk: [-6, 126],
+  ezzy: [7, 127],
+  imac: [30, 106],
+  keyboard: [24, 134],
+  lamp: [63, 88],
+  window: [50, 6, 68, 44],
+  cardY: 160,
+  spots: {
+    argyph: { at: [3, 6], box: [3, 6, 40, 25], hit: [1, 4, 44, 30], tag: [12, 31], drop: 3 },
+    coops: { at: [25, 38], box: [25, 38, 18, 14], hit: [23, 36, 22, 18], tag: [34, 52], drop: 3 },
+    monkeyclaw: { at: [54, 29], at2: [74, 41], box: [54, 29, 33, 21], hit: [52, 24, 38, 28], tag: [63, 54], drop: 3, glow: true },
+    mathpilot: { at: [5, 54], box: [5, 54, 7, 15], hit: [3, 51, 11, 19], tag: [8, 69], drop: 3 },
+    dishwatch: { at: [26, 60], at2: [2, 82], box: [2, 60, 39, 37], hit: [0, 57, 44, 42], tag: [13, 100], drop: 2 },
+    etch: { at: [45, 78], at2: [56, 95], box: [45, 78, 27, 24], hit: [44, 74, 28, 30], tag: [73, 105], drop: 3, lamp: true },
+    kutta: { at: [73, 83], box: [73, 83, 47, 19], hit: [72, 78, 48, 26], tag: [104, 105], drop: 7 },
+    flowe: { at: [67, 125], box: [67, 125, 8, 13], hit: [66, 118, 10, 20], tag: [71, 143], drop: 3 },
+    caveira: { at: [76, 125], box: [76, 125, 16, 13], hit: [76, 116, 17, 22], tag: [83, 143], drop: 9 },
+    downright: { at: [94, 127], box: [94, 127, 25, 11], hit: [93, 118, 27, 20], tag: [106, 143], drop: 3 },
+  },
+  furniture(p, ox, st) {
+    const [wx, wy, ww, wh] = TALL.window;
+    drawWindow(p, wx + ox, wy, ww, wh, st);
+    p.blit(F.SUCCULENT, wx + ox + ww - 12, wy + wh - 7);
+    // Left wall shelves: books and the camera up top, the dish rack below.
+    shelf(p, ox + 1, 69, 42);
+    p.blit(F.PLANT, ox + 13, 57);
+    shelf(p, ox + 0, 97, 42);
+    // The workbench shelf for the board and the tunnel.
+    shelf(p, ox + 43, 102, 78);
+    desk(p, TALL.desk[0] + ox, TALL.desk[1] + ox, TALL.deskY, TALL.floor);
+    rug(p, 26 + ox, 159, 192, 22);
+  },
+};
+
+export const LAYOUTS = { wide: WIDE, tall: TALL } as const;

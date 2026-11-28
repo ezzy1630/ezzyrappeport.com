@@ -1,10 +1,57 @@
 ---
-// STUB owned by the room lane. Renders one project's pixel sprite as crisp static SVG (no JS).
-// Keep the Props shape: pages use <Sprite id="kutta" scale={4} label="Kutta" />.
-interface Props { id: string; scale?: number; label?: string }
+/**
+ * One room sprite as crisp static SVG, no JS. Pages use it for pixel accents:
+ * <Sprite id="kutta" scale={4} label="Kutta" />. Ids: every room object, the also-tier props, and 'ezzy'.
+ */
+import { spriteFor } from '../../room/sprites/index';
+import { hexOf } from '../../room/palette';
+
+interface Props {
+  id: string;
+  scale?: number;
+  label?: string;
+}
 const { id, scale = 4, label } = Astro.props;
-const size = 16 * scale;
+const s = Math.max(1, Math.round(scale));
+const sprite = spriteFor(id);
+if (!sprite) console.warn(`[Sprite] unknown sprite id "${id}"`);
+
+// One rect per horizontal run of a color, grouped by color.
+const runs = new Map<number, string[]>();
+if (sprite) {
+  for (let y = 0; y < sprite.h; y++) {
+    let x = 0;
+    while (x < sprite.w) {
+      const c = sprite.d[y * sprite.w + x];
+      let e = x + 1;
+      while (e < sprite.w && sprite.d[y * sprite.w + e] === c) e++;
+      if (c) {
+        const list = runs.get(c) ?? [];
+        list.push(`M${x} ${y}h${e - x}v1h${x - e}z`);
+        runs.set(c, list);
+      }
+      x = e;
+    }
+  }
+}
+const paths = [...runs.entries()].map(([c, d]) => ({ fill: hexOf(c), d: d.join('') }));
 ---
-<svg width={size} height={size} viewBox="0 0 16 16" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : 'true'} data-sprite={id} shape-rendering="crispEdges">
-  <rect x="2" y="2" width="12" height="12" fill="currentColor" opacity="0.25" />
-</svg>
+
+{
+  sprite && (
+    <svg
+      class="sprite"
+      width={sprite.w * s}
+      height={sprite.h * s}
+      viewBox={`0 0 ${sprite.w} ${sprite.h}`}
+      role={label ? 'img' : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : 'true'}
+      data-sprite={id}
+      shape-rendering="crispEdges"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      {paths.map((p) => <path fill={p.fill} d={p.d} />)}
+    </svg>
+  )
+}

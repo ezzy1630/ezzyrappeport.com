@@ -13,6 +13,12 @@ export interface RoomProject {
   /** Project page URL, e.g. '/work/kutta/'. */
   href: string;
   oneLiner: string;
+  /**
+   * Optional. 'also' entries become small props (FlowE's phone, CoOps' map, MathPilot's book) that only
+   * show a tag on hover or tap, and link to the home page's "Also made" list (href '/#also').
+   * Omitted means 'room'.
+   */
+  tier?: 'room' | 'also';
 }
 
 export interface LiveData {
