@@ -184,7 +184,6 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
     --ink: #24212b;
     --muted: #6b6672;
     --rule: #e4ddd1;
-    --link: #2c6a86;
     --tag: #fdf8ee;
     position: relative;
     color: var(--ink);
@@ -635,7 +634,7 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
     border: 1.5px solid var(--ink);
     border-radius: 3px;
   }
-  .room-time input:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 4px; }
+  .room-time input:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 4px; }
   .room-time-ends {
     display: flex;
     justify-content: space-between;
@@ -649,10 +648,17 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
     border: 0;
     background: none;
     font: inherit;
-    color: var(--link);
+    font-weight: 560;
+    /* Like .link-quiet (src/styles/base.css): ink on a soft underline that inks on hover. */
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--rule-deep);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.22em;
     cursor: pointer;
     visibility: hidden;
   }
+  .room-time-ends button:hover { text-decoration-color: currentColor; }
   .room[data-past] .room-time-ends button { visibility: visible; }
 
   .room-sr {
