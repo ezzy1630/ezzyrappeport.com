@@ -67,6 +67,8 @@ export interface SceneState {
   /** When `active` last changed, for one-shot reactions. */
   activeT0: number;
   ezzy: EzzyPose;
+  /** Which head he wears (they differ in the hair); the room lab switches it with ?ezzy=a|b|c. */
+  look: E.Look;
   /** Typing frame toggles while true. */
   typing: boolean;
   /** Commit text typed so far (characters) on the idle screen. */
@@ -78,7 +80,7 @@ export interface SceneState {
 
 export function staticState(phase: Phase = 'day', ids: ObjectId[] = []): SceneState {
   return {
-    t: 0, phase, weather: null, active: null, activeT0: 0, ezzy: 'type', typing: false,
+    t: 0, phase, weather: null, active: null, activeT0: 0, ezzy: 'type', look: E.DEFAULT_LOOK, typing: false,
     commit: null, typed: 0, stars: false, still: true,
     objects: new Map(ids.map((id) => [id, { in: true, t0: -1e9 }])),
   };
@@ -490,22 +492,26 @@ const ORDER: ObjectId[] = ['argyph', 'coops', 'mathpilot', 'dishwatch', 'monkeyc
 /* ------------------------------------------------------------------ Ezzy */
 
 function drawEzzy(p: Pix, L: Layout, st: SceneState, ox: number) {
-  // (x, y) is the top of his shoulders; the seat is 13 rows lower.
+  // (x, y) is the top of his collar; the seat is 13 rows lower. The head goes down first so the collar
+  // covers the neck. Heads are anchored by the bottom of the neck, centered over the collar (x + 6).
   const [x0, y0] = L.ezzy;
   const x = x0 + ox, y = y0;
+  const head = E.LOOKS[st.look];
+  const neck = (s: Sprite) => y + E.NECK_DROP + 1 - s.h;
   p.blit(E.CHAIR, x - 4, y + 3);
-  p.blit(E.BODY, x, y);
   const t = st.t;
   if (st.ezzy === 'wave') {
     const f = st.still ? 0 : Math.floor(t / 220) % 2;
-    p.blit(E.HEAD_SMILE, x - 2, y - 17);
+    p.blit(head.smile, x - 2, neck(head.smile));
+    p.blit(E.BODY, x, y);
     p.blit(E.ARM_WAVE[f], x + 9, y - 14);
     return;
   }
+  if (st.ezzy === 'glance') p.blit(head.front, x - 2, neck(head.front));
+  else p.blit(head.side, x - 2, neck(head.side));
+  p.blit(E.BODY, x, y);
   const f = st.typing && !st.still ? Math.floor(t / 130) % 2 : 0;
   p.blit(E.ARM_TYPE[f], x + 5, y + 2);
-  if (st.ezzy === 'glance') p.blit(E.HEAD_FRONT, x - 2, y - 17);
-  else p.blit(E.HEAD_SIDE, x - 3, y - 17);
 }
 
 /* ------------------------------------------------------------------ Mac screen */
@@ -761,7 +767,7 @@ export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | n
   if (phase === 'night' || phase === 'dusk') {
     // Screen light on his face, and anything that should never go dark.
     const [ex, ey] = L.ezzy;
-    for (let y = ey - 17; y < ey + 16; y++)
+    for (let y = ey - 22; y < ey + 16; y++)
       for (let x = ex + ox - 2; x < sx; x++) {
         const i = y * W + x;
         if (x >= 0 && x < W && y >= 0 && m[i] === 0) m[i] = 1;
@@ -869,7 +875,7 @@ const TALL: Layout = {
     coops: { at: [25, 38], box: [25, 38, 18, 14], hit: [23, 36, 22, 18], tag: [34, 52], drop: 3 },
     monkeyclaw: { at: [54, 29], at2: [74, 41], box: [54, 29, 33, 21], hit: [52, 24, 38, 28], tag: [63, 54], drop: 3, glow: true },
     mathpilot: { at: [5, 54], box: [5, 54, 7, 15], hit: [3, 51, 11, 19], tag: [8, 69], drop: 3 },
-    dishwatch: { at: [26, 60], at2: [2, 82], box: [2, 60, 39, 37], hit: [0, 57, 44, 42], tag: [13, 100], drop: 2 },
+    dishwatch: { at: [26, 60], at2: [2, 82], box: [2, 60, 39, 37], hit: [0, 57, 44, 42], tag: [13, 100], drop: 0 },
     etch: { at: [45, 78], at2: [56, 95], box: [45, 78, 27, 24], hit: [44, 74, 28, 30], tag: [73, 105], drop: 3, lamp: true },
     kutta: { at: [73, 83], box: [73, 83, 47, 19], hit: [72, 78, 48, 26], tag: [104, 105], drop: 7 },
     flowe: { at: [67, 125], box: [67, 125, 8, 13], hit: [66, 118, 10, 20], tag: [71, 143], drop: 3 },

@@ -5,7 +5,7 @@
  * Time of day is a palette swap, not a filter: each phase maps every key to a hand-tuned color,
  * so night stays clean instead of dithering to mud. Emissive keys (glow, screen, LED) never darken.
  */
-export const KEYS = '.kKWVqoOnpPmbBDgGryYfFhHLEX';
+export const KEYS = '.kKWVqoOnpPmbBDgGryYfFhHLEXc';
 
 export const C = Object.fromEntries([...KEYS].map((ch, i) => [ch, i])) as Record<string, number>;
 
@@ -38,6 +38,7 @@ const BASE: readonly string[] = [
   '#fff3cf', // L glow (emissive)
   '#8fe0ff', // E screen glow (emissive)
   '#ff4b36', // X LED (emissive)
+  '#7d7286', // c charcoal highlight (Ezzy's quarter-zip)
 ];
 const EMISSIVE = new Set(['L', 'E', 'X']);
 
