@@ -1,0 +1,147 @@
+---
+/**
+ * A small copy button for the email address. Tapping the address itself still opens mail;
+ * this is for people without a mail app set up, which is most desktop visitors.
+ * On success a paper "Copied" tag drops in above the button, like the room's tags.
+ */
+import PixelIcon from './PixelIcon.astro';
+
+interface Props {
+  email: string;
+  /** Show the word "Copy" beside the glyph. */
+  text?: boolean;
+  class?: string;
+}
+const { email, text = false, class: className } = Astro.props;
+---
+<span class:list={['copy-email', className]}>
+  <button type="button" class:list={['copy-btn', { 'has-text': text }]} data-copy-email={email} aria-label="Copy email address">
+    <span class="glyph" aria-hidden="true">
+      <PixelIcon name="copy" class="i-copy" />
+      <PixelIcon name="check" class="i-check" />
+    </span>
+    {text && <span class="copy-word" aria-hidden="true">Copy</span>}
+    <span class="copied-tag" aria-hidden="true">Copied</span>
+  </button>
+  <span class="visually-hidden" role="status" data-copy-status></span>
+</span>
+
+<script>
+  const timers = new WeakMap<HTMLElement, number>();
+
+  function legacyCopy(text: string): boolean {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+    document.body.append(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    ta.remove();
+    return ok;
+  }
+
+  document.addEventListener('click', async (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    const btn = target.closest<HTMLButtonElement>('[data-copy-email]');
+    if (!btn) return;
+    const email = btn.dataset.copyEmail ?? '';
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(email);
+      ok = true;
+    } catch {
+      ok = legacyCopy(email);
+    }
+    const status = btn.parentElement?.querySelector<HTMLElement>('[data-copy-status]');
+    if (status) status.textContent = ok ? `Copied ${email}` : `Couldn't copy. The address is ${email}`;
+    if (!ok) return;
+
+    btn.dataset.state = 'copied';
+    window.clearTimeout(timers.get(btn));
+    timers.set(
+      btn,
+      window.setTimeout(() => {
+        delete btn.dataset.state;
+        if (status) status.textContent = '';
+      }, 1800),
+    );
+  });
+</script>
+
+<style>
+  .copy-email { position: relative; display: inline-flex; flex: none; }
+
+  .copy-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-width: var(--tap);
+    min-height: var(--tap);
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: 560;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 120ms ease;
+  }
+  .copy-btn.has-text { padding-inline: 10px; }
+  @media (hover: hover) {
+    .copy-btn:hover { color: var(--ink); }
+  }
+  /* While the tag says it, the button doesn't. */
+  .copy-btn[data-state='copied'] .copy-word { visibility: hidden; }
+  .copy-btn:focus-visible { outline-offset: -2px; }
+
+  .glyph { position: relative; display: inline-grid; }
+  .glyph > :global(*) { grid-area: 1 / 1; place-self: center; }
+  .glyph :global(.i-check) { visibility: hidden; color: #3D7A45; }
+  .copy-btn[data-state='copied'] .glyph :global(.i-copy) { visibility: hidden; }
+  .copy-btn[data-state='copied'] .glyph :global(.i-check) { visibility: visible; }
+
+  /* The confirmation: a paper tag, same family as the status tags. */
+  .copied-tag {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% - 4px);
+    padding: 3px 7px 2px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--ink);
+    background: #E1EBD6;
+    border: 1px solid var(--ink);
+    border-radius: 1px;
+    box-shadow: 2px 2px 0 #D8CFC1;
+    transform: translateX(-50%) rotate(-1.5deg);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .copy-btn[data-state='copied'] .copied-tag {
+    opacity: 1;
+    visibility: visible;
+    /* Drops in a few pixels at a time, like a sprite. */
+    animation: copied-drop 200ms steps(3, end);
+  }
+  @keyframes copied-drop {
+    from { opacity: 0; transform: translateX(-50%) translateY(-6px) rotate(-1.5deg); }
+    to { opacity: 1; transform: translateX(-50%) rotate(-1.5deg); }
+  }
+</style>

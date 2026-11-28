@@ -3,6 +3,7 @@ name: "Caveira"
 oneLiner: "A security AI company I run with Justin Lee. Caveira is an agent on uncensored cyber models for hacking, pentesting and bug bounties, on Mac, Windows, the terminal and iPhone."
 tier: room
 order: 2
+stage: shipped
 since: 2026-09-16
 sprite: caveira
 role: "Co-founder, with Justin Lee"

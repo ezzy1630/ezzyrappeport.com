@@ -2,7 +2,8 @@
 name: "Dish Watch"
 oneLiner: "My roommates kept leaving dishes in the sink, so I put a camera on it, trained an AI model, and built a whole system to catch them."
 tier: room
-order: 6
+order: 5
+stage: in-use
 since: 2026-10-17
 sprite: dishwatch
 role: "Solo"

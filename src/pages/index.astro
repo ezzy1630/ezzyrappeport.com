@@ -3,6 +3,8 @@ import Base from '../layouts/Base.astro';
 import Room from '../components/room/Room.astro';
 import Sprite from '../components/room/Sprite.astro';
 import PixelIcon from '../components/PixelIcon.astro';
+import StageTag from '../components/StageTag.astro';
+import Contact, { type ContactVariant } from '../components/Contact.astro';
 import { site } from '../data/site';
 import { getLiveData } from '../data/live';
 import { getRoomProjects, getAlsoProjects, toRoomProject, toRoomProp, projectHref, spriteOf } from '../lib/projects';
@@ -11,6 +13,9 @@ import { smart } from '../lib/text';
 const work = await getRoomProjects();
 const also = await getAlsoProjects();
 const live = await getLiveData();
+// Contact design: Ezzy is choosing between three. In dev, ?contact=a|b|c switches; the build ships only the default.
+const CONTACT_DEFAULT: ContactVariant = 'a';
+const contactVariants: ContactVariant[] = import.meta.env.DEV ? ['a', 'b', 'c'] : [CONTACT_DEFAULT];
 const roomProjects = [
   ...work.map(toRoomProject),
   ...also.map(toRoomProp).filter((p) => p !== undefined),
@@ -28,15 +33,22 @@ const roomProjects = [
       <ul class="facts">
         {site.facts.map((f) => <li>{smart(f)}</li>)}
       </ul>
-      <p class="contact">
-        <a class="mail" href={`mailto:${site.contact.email}`}>
-          <span>{site.contact.emailLabel}</span>
-          <PixelIcon name="arrow-right" />
-          <span class="addr">{site.contact.email}</span>
-        </a>
-        <span class="sep" aria-hidden="true">·</span>
-        <a class="dm" href={site.contact.x.href}>{site.contact.x.label}</a>
-      </p>
+      {contactVariants.map((v) => (
+        <div data-contact-variant={v} hidden={v !== CONTACT_DEFAULT}>
+          <Contact variant={v} />
+        </div>
+      ))}
+      {import.meta.env.DEV && (
+        <script is:inline>
+          (function () {
+            var v = new URLSearchParams(location.search).get('contact');
+            if (!v) return;
+            document.querySelectorAll('[data-contact-variant]').forEach(function (el) {
+              el.hidden = el.getAttribute('data-contact-variant') !== v;
+            });
+          })();
+        </script>
+      )}
     </section>
 
     <section id="work" class="hang block" aria-labelledby="work-label">
@@ -50,6 +62,7 @@ const roomProjects = [
               </span>
               <span class="title">
                 <span class="name">{p.data.name}</span>
+                {p.data.stage && <StageTag stage={p.data.stage} />}
                 <PixelIcon name="arrow-right" class="go" />
               </span>
               <span class="one">{smart(p.data.oneLiner)}</span>
@@ -73,6 +86,7 @@ const roomProjects = [
               )}
               <span class="dash" aria-hidden="true"> — </span>
               <span class="one">{smart(p.data.oneLiner)}</span>
+              {p.data.stage && <StageTag stage={p.data.stage} quiet class="also-tag" />}
             </li>
           );
         })}
@@ -111,27 +125,6 @@ const roomProjects = [
     box-shadow: 0 0 0 0 transparent;
     background: #C9BFAF;
   }
-  .contact { margin-top: var(--s-5); }
-  .contact a {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s-2);
-    min-height: var(--tap);
-    font-weight: 600;
-    font-size: var(--text-base);
-  }
-  .contact { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s-3); }
-  .contact .addr { font-weight: 400; }
-  .contact .sep { color: var(--muted); }
-  @media (max-width: 520px) {
-    .contact .sep { display: none; }
-    .contact a.dm { flex-basis: 100%; }
-  }
-  .contact a.dm { font-weight: 400; color: var(--muted); }
-  .contact a.dm:hover { color: var(--link); }
-  .contact a :global(.pixel-icon) { transition: transform 160ms ease; }
-  .contact a:hover :global(.pixel-icon) { transform: translateX(3px); }
-
   .block { margin-top: var(--s-8); --hang-offset: 1.6rem; }
   #also { --hang-offset: 0.15rem; }
 
@@ -157,7 +150,7 @@ const roomProjects = [
   .sprite { grid-area: sprite; display: block; width: 48px; height: 48px; color: var(--muted); }
   .sprite :global(svg) { transition: transform 160ms cubic-bezier(0.3, 1.6, 0.5, 1); }
   .row:hover .sprite :global(svg) { transform: translateY(-3px); }
-  .title { grid-area: title; display: flex; align-items: center; gap: var(--s-3); }
+  .title { grid-area: title; display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
   .name { font-weight: 620; color: var(--ink); }
   .row .name { font-size: 1.1875rem; letter-spacing: -0.01em; }
   .one { color: var(--muted); }
@@ -191,4 +184,5 @@ const roomProjects = [
   .also a .name { color: var(--link); }
   .also a:hover .name { color: var(--link-deep); }
   .also a :global(.pixel-icon) { opacity: 0.7; }
+  .also :global(.also-tag) { margin-left: 8px; vertical-align: 1px; }
 </style>
