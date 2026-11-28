@@ -113,4 +113,4 @@ const C = head(
 export const LOOKS = { a: A, b: B, c: C } as const;
 export type Look = keyof typeof LOOKS;
 
-export const DEFAULT_LOOK: Look = 'a';
+export const DEFAULT_LOOK: Look = 'b';

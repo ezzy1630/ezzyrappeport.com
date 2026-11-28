@@ -12,6 +12,7 @@ import { drawScene, lightMask, staticState, LAYOUTS, type Layout, type ObjectId,
 import { pacificToday, phaseAt, weatherFromCode, type Weather } from './sky.ts';
 import type { LiveData, RoomProject } from './contract.ts';
 import { DEFAULT_LOOK, LOOKS, type Look } from './sprites/ezzy-heads.ts';
+import { COLORS, DEFAULT_COLOR, DEFAULT_OUTFIT, OUTFITS, type ColorName, type OutfitName } from './sprites/ezzy.ts';
 import { spriteAnchor } from './sprites/index.ts';
 import { createZoom, LEFT_KEY } from './zoom.ts';
 
@@ -19,7 +20,7 @@ export interface RoomConfig {
   projects: RoomProject[];
   live: LiveData;
   location: { lat: number; lon: number; timeZone: string };
-  /** Honor ?t=21:00, ?w=fog and ?ezzy=a|b|c overrides (dev and the room lab only). */
+  /** Honor ?t=21:00, ?w=fog, ?ezzy=a|b|c, ?outfit=hoodie|polo and ?color=forest|cobalt|cream overrides (dev and the room lab only). */
   overrides: boolean;
 }
 
@@ -33,6 +34,8 @@ interface TagState {
 const DAY = 86400000;
 
 const pickLook = (v: string | null): Look => (v && v in LOOKS ? (v as Look) : DEFAULT_LOOK);
+const pickOutfit = (v: string | null): OutfitName => (v && v in OUTFITS ? (v as OutfitName) : DEFAULT_OUTFIT);
+const pickColor = (v: string | null): ColorName => (v && v in COLORS ? (v as ColorName) : DEFAULT_COLOR);
 const now = () => performance.now();
 
 export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
@@ -76,6 +79,8 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     activeT0: 0,
     ezzy: 'type',
     look: pickLook(cfg.overrides ? qs.get('ezzy') : null),
+    outfit: pickOutfit(cfg.overrides ? qs.get('outfit') : null),
+    color: pickColor(cfg.overrides ? qs.get('color') : null),
     typing: false,
     commit: cfg.live.latestCommit ? { repo: cfg.live.latestCommit.repo.split('/').pop() ?? '', message: cfg.live.latestCommit.message.split('\n')[0] } : null,
     typed: 0,
