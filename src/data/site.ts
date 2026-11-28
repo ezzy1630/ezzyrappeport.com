@@ -14,10 +14,11 @@ export const site = {
     'Computer Science + Cognitive Science at UC Santa Cruz, class of 2029',
     'Santa Cruz, CA',
   ],
-  /** Main contact is X DMs. Email is shown quietly in the footer as plain text, not a button. */
+  /** Email is the main contact (Ezzy, Sat 28 Nov 2026), with X DMs offered right beside it. */
   contact: {
-    primary: { label: 'DMs are open on X', href: 'https://x.com/ezzy1630' },
     email: 'me@ezzyrappeport.com',
+    emailLabel: 'Email me',
+    x: { label: 'or DM on X', href: 'https://x.com/ezzy1630' },
   },
   links: [
     { label: 'X', href: 'https://x.com/ezzy1630' },

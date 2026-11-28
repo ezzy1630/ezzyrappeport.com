@@ -18,8 +18,7 @@ const commit = live.latestCommit;
       {site.links.map((l) => <li><a href={l.href} rel="me">{l.label}</a></li>)}
     </ul>
 
-    {/* Plain text on purpose: X DMs are the main contact. */}
-    <p class="email">{site.contact.email}</p>
+    <p class="email"><a href={`mailto:${site.contact.email}`}>{site.contact.email}</a></p>
 
     {commit && (
       <p class="commit">

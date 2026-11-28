@@ -29,10 +29,13 @@ const roomProjects = [
         {site.facts.map((f) => <li>{smart(f)}</li>)}
       </ul>
       <p class="contact">
-        <a href={site.contact.primary.href}>
-          <span>{site.contact.primary.label}</span>
+        <a class="mail" href={`mailto:${site.contact.email}`}>
+          <span>{site.contact.emailLabel}</span>
           <PixelIcon name="arrow-right" />
+          <span class="addr">{site.contact.email}</span>
         </a>
+        <span class="sep" aria-hidden="true">·</span>
+        <a class="dm" href={site.contact.x.href}>{site.contact.x.label}</a>
       </p>
     </section>
 
@@ -117,6 +120,15 @@ const roomProjects = [
     font-weight: 600;
     font-size: var(--text-base);
   }
+  .contact { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s-3); }
+  .contact .addr { font-weight: 400; }
+  .contact .sep { color: var(--muted); }
+  @media (max-width: 520px) {
+    .contact .sep { display: none; }
+    .contact a.dm { flex-basis: 100%; }
+  }
+  .contact a.dm { font-weight: 400; color: var(--muted); }
+  .contact a.dm:hover { color: var(--link); }
   .contact a :global(.pixel-icon) { transition: transform 160ms ease; }
   .contact a:hover :global(.pixel-icon) { transform: translateX(3px); }
 

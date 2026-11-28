@@ -21,7 +21,7 @@ const { title, description, noindex = false, type = 'website', image = homeImage
 const fullTitle = title ? `${title} · ${site.name}` : site.name;
 const canonical = new URL(Astro.url.pathname, site.url).href;
 const ogImage = new URL(image.path, site.url).href;
-const xHandle = '@' + new URL(site.contact.primary.href).pathname.replace(/^\//, '');
+const xHandle = '@' + new URL(site.contact.x.href).pathname.replace(/^\//, '');
 ---
 <!doctype html>
 <html lang="en">
