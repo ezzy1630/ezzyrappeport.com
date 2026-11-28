@@ -181,8 +181,25 @@ a:hover { color: var(--link-deep); text-decoration-color: currentColor; }
   }
 }
 
-/* Cross-document View Transitions: no JavaScript. The zoom from the room comes later. */
+/* Cross-document View Transitions: no JavaScript needed. */
 @view-transition { navigation: auto; }
+
+/*
+ * The room's zoom (src/room/zoom.ts) hands over with the sprite already sitting where the page header
+ * is, so the transition only has to fade the rest of the page in (or, coming back, out). Short and
+ * quick to settle: the motion was the zoom.
+ */
+html.vt-zoom::view-transition-group(*),
+html.vt-zoom::view-transition-old(*),
+html.vt-zoom::view-transition-new(*) {
+  animation-duration: 200ms;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+/* Pixel sprites stay pixels while a transition scales them. */
+::view-transition-old(*.sprite),
+::view-transition-new(*.sprite) {
+  image-rendering: pixelated;
+}
 @media (prefers-reduced-motion: reduce) {
   @view-transition { navigation: none; }
   *, *::before, *::after { transition: none !important; animation: none !important; }

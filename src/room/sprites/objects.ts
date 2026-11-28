@@ -275,3 +275,29 @@ export const BOOK = grid([
   'kBBBBBk',
   'kkkkkkk',
 ]);
+
+/**
+ * Izu: a small framed print of a commit graph. Main runs across with three commits; a branch forks
+ * off the first, picks up a commit of its own and merges back into the last. 18×14.
+ */
+export const GRAPH = grid([
+  'kkkkkkkkkkkkkkkkkk',
+  'kppppppppppppppppk',
+  'kppppppppppppppppk',
+  'kppDppppDpppppDppk',
+  'kpDDDDDDDDDDDDDDpk',
+  'kppDppppDppppGDppk',
+  'kpppGpppppppGppppk',
+  'kppppGppGppGpppppk',
+  'kpppppGGGGGppppppk',
+  'kpppppppGppppppppk',
+  'kppppppppppppppppk',
+  'kpPPPPPppppppppppk',
+  'kppppppppppppppppk',
+  'kkkkkkkkkkkkkkkkkk',
+]);
+
+/** The branch's path in GRAPH, fork to merge, for the commit that travels it on hover. */
+export const GRAPH_BRANCH: readonly (readonly [number, number])[] = [
+  [4, 6], [5, 7], [6, 8], [7, 8], [8, 8], [9, 8], [10, 8], [11, 7], [12, 6], [13, 5],
+];

@@ -12,7 +12,7 @@ import * as F from './sprites/furniture.ts';
 
 export type ObjectId =
   | 'downright' | 'caveira' | 'monkeyclaw' | 'kutta' | 'etch' | 'dishwatch' | 'argyph'
-  | 'flowe' | 'coops' | 'mathpilot';
+  | 'flowe' | 'coops' | 'mathpilot' | 'izu';
 export type Rect = readonly [number, number, number, number];
 type Pt = readonly [number, number];
 
@@ -79,7 +79,14 @@ export interface SceneState {
   typed: number;
   stars: boolean;
   still: boolean;
+  /** Ezzy has gone home (the 404): an empty chair, the lamp left on, the screen idling. */
+  away?: boolean;
+  /** When a gull set off across the window (the hidden one: click the glass). */
+  gull?: number;
 }
+
+/** How long the gull takes to cross the window, in ms. */
+export const GULL_MS = 2600;
 
 export function staticState(phase: Phase = 'day', ids: ObjectId[] = []): SceneState {
   return {
@@ -112,8 +119,11 @@ function shelf(p: Pix, x: number, y: number, w: number) {
   }
 }
 
-/** Wall, baseboard and plank floor across the whole canvas width. Planks run toward the viewer. */
-function room(p: Pix, floor: number, vx: number) {
+/**
+ * Wall, baseboard and plank floor across the whole canvas. Planks run toward the viewer; `depth` is the
+ * composition's floor depth, so a taller canvas (the zoom's margin) just carries the same floor on.
+ */
+function room(p: Pix, floor: number, vx: number, depth = p.h - floor) {
   p.rect(0, 0, p.w, floor, C.W);
   p.hline(0, 0, p.w, C.V);
   p.hline(0, floor - 4, p.w, C.V);
@@ -121,7 +131,6 @@ function room(p: Pix, floor: number, vx: number) {
   p.hline(0, floor - 1, p.w, C.P);
   p.rect(0, floor, p.w, p.h - floor, C.o);
   p.hline(0, floor, p.w, C.O);
-  const depth = p.h - floor;
   for (let y = floor + 1; y < p.h; y++) {
     const d = (y - floor) / depth;
     const spread = 9 + d * 7;
@@ -191,6 +200,23 @@ function drawWindow(p: Pix, x: number, y: number, w: number, h: number, st: Scen
   p.rect(x - 2, y + h + 1, w + 4, 2, C.P);
 }
 
+const GULL_FLAP = ['x...x', '.x.x.', '..x..'];
+const GULL_GLIDE = ['.x.x.', 'x.x.x'];
+function drawGull(p: Pix, gx: number, gy: number, gw: number, hz: number, e: number, night: boolean) {
+  if (e < 0 || e >= GULL_MS) return;
+  const f = e / GULL_MS;
+  const x = Math.round(gx + gw + 2 - f * (gw + 9));
+  const y = Math.round(gy + 6 + f * 4 + Math.sin(e / 380) * 1.5);
+  const rows = e % 1300 < 700 && Math.floor(e / 170) % 2 === 0 ? GULL_FLAP : GULL_GLIDE;
+  const c = night ? C.P : C.K;
+  rows.forEach((row, j) => {
+    for (let i = 0; i < row.length; i++) {
+      const px = x + i, py = y + j;
+      if (row[i] === 'x' && px >= gx && px < gx + gw && py >= gy && py < hz - 1) p.px(px, py, c);
+    }
+  });
+}
+
 function drawView(p: Pix, gx: number, gy: number, gw: number, gh: number, st: SceneState) {
   const { phase, weather, t } = st;
   const hz = gy + Math.round(gh * 0.56);
@@ -245,6 +271,8 @@ function drawView(p: Pix, gx: number, gy: number, gw: number, gh: number, st: Sc
       for (let j = 2; j < 7; j++) if (cx + j >= gx && cx + j < gx + gw) p.px(cx + j, cy, col);
     }
   }
+  // A gull, if someone tapped the glass: right to left, flapping, then gliding.
+  if (st.gull !== undefined && !st.still) drawGull(p, gx, gy, gw, hz, st.t - st.gull, night);
   // Sea.
   const sea = night ? C.D : dusk && !grey ? C.B : C.B;
   p.rect(gx, hz, gw, gh - (hz - gy), sea);
@@ -319,6 +347,12 @@ function drawView(p: Pix, gx: number, gy: number, gw: number, gh: number, st: Sc
 
 type Draw = (p: Pix, s: Spot, st: SceneState, on: number, since: number, x: number, y: number) => void;
 
+/**
+ * A two-part object's second anchor, moved by however much the first part was (the canvas offset `ox`
+ * on wide canvases, a pop-in hop, or a scratch buffer), so both parts always stay together.
+ */
+const second = (s: Spot, x: number, y: number): Pt | null => (s.at2 ? [s.at2[0] + x - s.at[0], s.at2[1] + y - s.at[1]] : null);
+
 const blink = (t: number, period: number) => Math.floor(t / period) % 2 === 0;
 
 const DRAW: Record<ObjectId, Draw> = {
@@ -356,7 +390,7 @@ const DRAW: Record<ObjectId, Draw> = {
   },
   monkeyclaw(p, s, st, on, since, x, y) {
     p.blit(O.TROPHY, x, y);
-    const [jx, jy] = s.at2 ?? [x + 20, y + 12];
+    const [jx, jy] = second(s, x, y) ?? [x + 20, y + 12];
     p.blit(O.JETSON, jx, jy);
     // A glint sweeps the cup: on hover, and once in a while on its own.
     const period = on ? 1300 : 7000;
@@ -405,7 +439,7 @@ const DRAW: Record<ObjectId, Draw> = {
     }
   },
   etch(p, s, st, on, since, x, y) {
-    const [bx, by] = s.at2 ?? [x, y + 24];
+    const [bx, by] = second(s, x, y) ?? [x, y + 24];
     p.blit(O.BOARD, bx, by);
     if (on) {
       // Signals run along the traces.
@@ -426,7 +460,7 @@ const DRAW: Record<ObjectId, Draw> = {
     if (on) for (let i = 0; i < 12; i++) p.px(lx + 2 + i, ly + 7, C.L);
   },
   dishwatch(p, s, st, on, since, x, y) {
-    const [rx, ry] = s.at2 ?? [x - 30, y + 20];
+    const [rx, ry] = second(s, x, y) ?? [x - 30, y + 20];
     p.blit(O.DISHRACK, rx, ry);
     p.blit(O.CAMERA, x, y);
     const lit = st.still ? true : on ? blink(since, 140) : blink(st.t, 1000);
@@ -487,10 +521,25 @@ const DRAW: Record<ObjectId, Draw> = {
   mathpilot(p, s, st, on, since, x, y) {
     p.blit(O.BOOK, x + (on ? -1 : 0), y - (on ? 2 : 0));
   },
+  izu(p, s, st, on, since, x, y) {
+    p.blit(O.GRAPH, x, y);
+    if (!on) return;
+    // A new commit runs down the branch and merges; the merge commit lights up, then it goes again.
+    const path = O.GRAPH_BRANCH;
+    const n = st.still ? path.length : Math.floor(since / 70) % (path.length + 9);
+    if (n < path.length) {
+      const [hx, hy] = path[n];
+      p.px(x + hx, y + hy, C.y);
+      if (n > 0) p.px(x + path[n - 1][0], y + path[n - 1][1], C.Y);
+    } else {
+      p.rect(x + 13, y + 4, 3, 1, C.y);
+      p.vline(x + 14, y + 3, 3, C.y);
+    }
+  },
 };
 
 /** z-order: wall things first, then desk things back to front. */
-const ORDER: ObjectId[] = ['argyph', 'coops', 'mathpilot', 'dishwatch', 'monkeyclaw', 'kutta', 'etch', 'flowe', 'caveira', 'downright'];
+const ORDER: ObjectId[] = ['argyph', 'coops', 'izu', 'mathpilot', 'dishwatch', 'monkeyclaw', 'kutta', 'etch', 'flowe', 'caveira', 'downright'];
 
 /* ------------------------------------------------------------------ Ezzy */
 
@@ -503,6 +552,7 @@ function drawEzzy(p: Pix, L: Layout, st: SceneState, ox: number) {
   const o = E.dressed(st.outfit, st.color);
   const neck = (s: Sprite) => y + E.NECK_DROP + 1 - s.h;
   p.blit(E.CHAIR, x - 4, y + 3);
+  if (st.away) return;
   const t = st.t;
   if (st.ezzy === 'wave') {
     const f = st.still ? 0 : Math.floor(t / 220) % 2;
@@ -622,6 +672,12 @@ function drawScreen(p: Pix, L: Layout, st: SceneState, ox: number) {
     art(p, x, y, st, st.t - st.activeT0);
     return;
   }
+  if (st.away) {
+    // Nobody at the desk: a prompt and a slow cursor.
+    const end = text(p, '~', x + 2, y + 2, C.E, x + w - 1);
+    if (st.still || blink(st.t, 900)) p.rect(end + 1, y + 2, 3, 5, C.L);
+    return;
+  }
   if (st.commit) {
     // The latest public commit, typed out as he types.
     text(p, '~/' + st.commit.repo, x + 2, y + 2, C.E, x + w - 1);
@@ -683,7 +739,7 @@ function popTransform(o: { in: boolean; t0: number }, t: number, still: boolean)
 export function drawScene(p: Pix, L: Layout, st: SceneState) {
   const ox = Math.floor((p.w - L.w) / 2);
   p.d.fill(0);
-  room(p, L.floor, L.ezzy[0] + ox + 20);
+  room(p, L.floor, L.ezzy[0] + ox + 20, L.h - L.floor);
   L.furniture(p, ox, st);
   for (const id of ORDER) {
     const s = L.spots[id];
@@ -702,8 +758,7 @@ export function drawScene(p: Pix, L: Layout, st: SceneState) {
     // Draw into scratch, then squash around the base.
     const m = 16;
     const sp = scratchPix(bw + m * 2, bh + m * 2);
-    const sh: Spot = { ...s, at2: s.at2 && [s.at2[0] - bx + m, s.at2[1] - by + m] };
-    DRAW[id](sp, sh, st, on, since, s.at[0] - bx + m, s.at[1] - by + m);
+    DRAW[id](sp, s, st, on, since, s.at[0] - bx + m, s.at[1] - by + m);
     const spr: Sprite = { w: sp.w, h: sp.h, d: sp.d };
     p.blitScaled(spr, bx + ox - m, by - m + dy, sx, sy);
     if (dust > 0) {
@@ -724,8 +779,7 @@ export function drawScene(p: Pix, L: Layout, st: SceneState) {
 /* ------------------------------------------------------------------ light */
 
 /** Light mask: lamp pool at night and dusk, sun patch by day, true color for screens. */
-export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | null): Uint8Array {
-  const H = L.h;
+export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | null, H = L.h): Uint8Array {
   const ox = Math.floor((W - L.w) / 2);
   const m = new Uint8Array(W * H);
   const [wx, wy, ww, wh] = L.window;
@@ -820,6 +874,7 @@ const WIDE: Layout = {
     flowe: { at: [156, 73], box: [156, 73, 8, 13], hit: [154, 68, 11, 19], tag: [160, 91], drop: 3 },
     caveira: { at: [165, 73], box: [165, 73, 16, 13], hit: [164, 66, 17, 21], tag: [172, 91], drop: 9 },
     downright: { at: [182, 75], box: [182, 75, 25, 11], hit: [181, 68, 25, 19], tag: [194, 91], drop: 3 },
+    izu: { at: [108, 15], box: [108, 15, 18, 14], hit: [106, 13, 22, 18], tag: [117, 29], drop: 4 },
   },
   furniture(p, ox, st) {
     // Kitchenette on the left: shelf, counter, green cabinet, faucet.
@@ -878,13 +933,14 @@ const TALL: Layout = {
     argyph: { at: [3, 6], box: [3, 6, 40, 25], hit: [1, 4, 44, 30], tag: [12, 31], drop: 3 },
     coops: { at: [25, 38], box: [25, 38, 18, 14], hit: [23, 36, 22, 18], tag: [34, 52], drop: 3 },
     monkeyclaw: { at: [54, 29], at2: [74, 41], box: [54, 29, 33, 21], hit: [52, 24, 38, 28], tag: [63, 54], drop: 3, glow: true },
-    mathpilot: { at: [5, 54], box: [5, 54, 7, 15], hit: [3, 51, 11, 19], tag: [8, 69], drop: 3 },
+    mathpilot: { at: [5, 54], box: [5, 54, 7, 15], hit: [1, 51, 15, 19], tag: [8, 69], drop: 3 },
     dishwatch: { at: [26, 60], at2: [2, 82], box: [2, 60, 39, 37], hit: [0, 57, 44, 42], tag: [13, 100], drop: 0 },
     etch: { at: [45, 78], at2: [56, 95], box: [45, 78, 27, 24], hit: [44, 74, 28, 30], tag: [73, 105], drop: 3, lamp: true },
     kutta: { at: [73, 83], box: [73, 83, 47, 19], hit: [72, 78, 48, 26], tag: [104, 105], drop: 7 },
-    flowe: { at: [67, 125], box: [67, 125, 8, 13], hit: [66, 118, 10, 20], tag: [71, 143], drop: 3 },
+    flowe: { at: [67, 125], box: [67, 125, 8, 13], hit: [61, 118, 15, 20], tag: [71, 143], drop: 3 },
     caveira: { at: [76, 125], box: [76, 125, 16, 13], hit: [76, 116, 17, 22], tag: [83, 143], drop: 9 },
     downright: { at: [94, 127], box: [94, 127, 25, 11], hit: [93, 118, 27, 20], tag: [106, 143], drop: 3 },
+    izu: { at: [26, 36], box: [26, 36, 18, 14], hit: [24, 34, 22, 18], tag: [35, 50], drop: 1 },
   },
   furniture(p, ox, st) {
     const [wx, wy, ww, wh] = TALL.window;

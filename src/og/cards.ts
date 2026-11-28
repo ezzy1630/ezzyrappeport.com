@@ -43,6 +43,7 @@ const DRAWN: Record<ObjectId, string> = {
   flowe: 'a phone on the desk',
   coops: 'a framed map on the wall',
   mathpilot: 'a book on the shelf',
+  izu: 'a framed commit graph on the wall',
 };
 
 export const homeImage: ShareImage = {

@@ -1,0 +1,54 @@
+/**
+ * The 404's room: the same scene at night with Ezzy gone home and the lamp left on. It's a picture,
+ * not the menu: no tags, no hover. The canvas draws at 1:1 and CSS scales it by whole pixels, so it
+ * lines up exactly with the build-time poster underneath it. Stars twinkle and the lighthouse turns,
+ * at a few frames a second; with reduced motion it stays the poster.
+ */
+import { Pix } from './gfx.ts';
+import { palette32 } from './palette.ts';
+import { drawScene, lightMask, LAYOUTS, staticState, type ObjectId } from './scene.ts';
+
+/** Same breakpoint as the 404's CSS, where the picture switches to the tall layout. */
+const TALL = '(max-width: 599px)';
+const STEP_MS = 150;
+
+export function mountNight(root: HTMLElement, ids: ObjectId[]) {
+  const canvas = root.querySelector<HTMLCanvasElement>('canvas')!;
+  const ctx = canvas.getContext('2d');
+  if (!ctx || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const st = staticState('night', ids);
+  st.away = true;
+  st.still = false;
+  const tall = matchMedia(TALL);
+  let L = LAYOUTS.wide, pix = new Pix(1, 1), img = ctx.createImageData(1, 1);
+  let mask: Uint8Array = new Uint8Array(1);
+  const pals = [0, 1, 2, 3, 4].map((lv) => palette32('night', lv));
+
+  function layout() {
+    L = tall.matches ? LAYOUTS.tall : LAYOUTS.wide;
+    canvas.width = L.w;
+    canvas.height = L.h;
+    pix = new Pix(L.w, L.h);
+    img = ctx!.createImageData(L.w, L.h);
+    mask = lightMask(L, L.w, 'night', st);
+  }
+  function frame() {
+    st.t = performance.now();
+    drawScene(pix, L, st);
+    const out = new Uint32Array(img.data.buffer);
+    for (let i = 0; i < out.length; i++) out[i] = pals[mask[i]][pix.d[i]];
+    ctx!.putImageData(img, 0, 0);
+    root.setAttribute('data-live', '');
+  }
+  let timer = 0;
+  function loop() {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    frame();
+    timer = window.setTimeout(loop, STEP_MS);
+  }
+  layout();
+  tall.addEventListener('change', () => (layout(), loop()));
+  document.addEventListener('visibilitychange', loop);
+  loop();
+}
