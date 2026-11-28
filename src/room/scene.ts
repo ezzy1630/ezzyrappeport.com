@@ -79,6 +79,8 @@ export interface SceneState {
   typed: number;
   stars: boolean;
   still: boolean;
+  /** Ezzy has gone home (the 404): an empty chair, the lamp left on, the screen idling. */
+  away?: boolean;
 }
 
 export function staticState(phase: Phase = 'day', ids: ObjectId[] = []): SceneState {
@@ -526,6 +528,7 @@ function drawEzzy(p: Pix, L: Layout, st: SceneState, ox: number) {
   const o = E.dressed(st.outfit, st.color);
   const neck = (s: Sprite) => y + E.NECK_DROP + 1 - s.h;
   p.blit(E.CHAIR, x - 4, y + 3);
+  if (st.away) return;
   const t = st.t;
   if (st.ezzy === 'wave') {
     const f = st.still ? 0 : Math.floor(t / 220) % 2;
@@ -643,6 +646,12 @@ function drawScreen(p: Pix, L: Layout, st: SceneState, ox: number) {
   const art = st.active && SCREEN_ART[st.active];
   if (art) {
     art(p, x, y, st, st.t - st.activeT0);
+    return;
+  }
+  if (st.away) {
+    // Nobody at the desk: a prompt and a slow cursor.
+    const end = text(p, '~', x + 2, y + 2, C.E, x + w - 1);
+    if (st.still || blink(st.t, 900)) p.rect(end + 1, y + 2, 3, 5, C.L);
     return;
   }
   if (st.commit) {

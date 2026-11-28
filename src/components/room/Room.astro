@@ -8,7 +8,7 @@
 import type { RoomProject, LiveData } from '../../room/contract';
 import { LAYOUTS, type ObjectId } from '../../room/scene';
 import { OBJECT_IDS } from '../../room/sprites/index';
-import { posterDataURI } from '../../room/poster';
+import { posterDataURI, presentSprites } from '../../room/poster';
 import { site } from '../../data/site';
 
 interface Props {
@@ -21,8 +21,7 @@ const known = projects.filter((p) => OBJECT_IDS.includes(p.sprite as ObjectId));
 for (const p of projects)
   if (!known.includes(p)) console.warn(`[room] no room object for sprite "${p.sprite}" (${p.name}); it won't appear in the room.`);
 
-const buildDay = new Date().toISOString().slice(0, 10);
-const presentNow = known.filter((p) => p.since.slice(0, 10) <= buildDay).map((p) => p.sprite as ObjectId);
+const presentNow = presentSprites(known);
 const wide = LAYOUTS.wide;
 const tall = LAYOUTS.tall;
 const posterWide = posterDataURI('wide', presentNow);
