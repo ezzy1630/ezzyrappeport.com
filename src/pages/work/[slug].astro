@@ -12,8 +12,9 @@ import { getLiveData } from '../../data/live';
 import { getRoomProjects, projectHref, spriteOf, type Project } from '../../lib/projects';
 import { smart, monthYear, displayUrl } from '../../lib/text';
 import { projectImage } from '../../og/cards';
-import { spriteFor } from '../../room/sprites/index';
-import { headerScale } from '../../room/header';
+import { headerSlice, PAGE, TALL_MAX_PX, type Slice } from '../../room/header';
+import { encodeIndexedPNG } from '../../room/png';
+import type { ObjectId } from '../../room/scene';
 
 export const getStaticPaths = (async () => {
   const work = await getRoomProjects();
@@ -41,11 +42,22 @@ const facts = d.facts.map((f) =>
     : f,
 );
 
-// The header sprite, at the size the room's zoom lands on (src/room/header.ts).
-const headSprite = spriteFor(spriteOf(project));
-const headVars = headSprite
-  ? `--sw:${headSprite.w};--sh:${headSprite.h};--hn:${headerScale(headSprite.w, headSprite.h, false)};--hw:${headerScale(headSprite.w, headSprite.h, true)}`
-  : undefined;
+// The header: a slice of the room around this project's object, in the day palette, at a whole-number
+// scale. The room's zoom lands on exactly this (src/room/header.ts owns every number here).
+const png = (w: number, h: number, px: Uint8Array, s: Slice, alpha = false) => {
+  let bin = '';
+  for (const b of encodeIndexedPNG(w, h, px, s.palette, alpha)) bin += String.fromCharCode(b);
+  return 'data:image/png;base64,' + btoa(bin);
+};
+const objectId = spriteOf(project) as ObjectId;
+const slices = { t: headerSlice(objectId, 'tall'), w: headerSlice(objectId, 'wide') };
+const head = Object.fromEntries(
+  Object.entries(slices).map(([m, s]) => [m, { band: png(s.cols, s.rows, s.px, s), cut: png(s.obj[2], s.obj[3], s.cut, s, true) }]),
+) as Record<keyof typeof slices, { band: string; cut: string }>;
+const headVars = Object.entries(slices)
+  .map(([m, s]) => `--k-${m}:${s.k};--cols-${m}:${s.cols};--rows-${m}:${s.rows};--cx-${m}:${s.cx};--ox-${m}:${s.obj[0]};--oy-${m}:${s.obj[1]};--ow-${m}:${s.obj[2]};--oh-${m}:${s.obj[3]}`)
+  .join(';') + `;--band-gap:${PAGE.gapRem}rem`;
+const tallMedia = `(max-width: ${TALL_MAX_PX}px)`;
 
 // The byline: who made it and when, in one calm line ("Team project with Justin Lee and George Gong · May 2026").
 // Names are split out so a line never breaks inside one.
@@ -113,11 +125,21 @@ const started = d.since.toISOString().slice(0, 7);
     </a>
   </nav>
 
-  <article class="page project">
-    <header class="head">
-      <span class="sprite" transition:name={`sprite-${project.id}`} style={headVars}>
-        <Sprite id={spriteOf(project)} scale={headSprite ? headerScale(headSprite.w, headSprite.h, true) : 5} label={d.name} />
+  <article class="page project" style={headVars}>
+    <div class="band">
+      <picture>
+        <source media={tallMedia} srcset={head.t.band} />
+        <img class="band-img" src={head.w.band} alt={projectImage(project).alt} decoding="sync" />
+      </picture>
+      <span class="sprite" transition:name={`sprite-${project.id}`}>
+        <picture>
+          <source media={tallMedia} srcset={head.t.cut} />
+          <img src={head.w.cut} alt="" decoding="sync" />
+        </picture>
       </span>
+    </div>
+
+    <header class="head">
       <div class="title-line">
         <h1>{d.name}</h1>
         {d.stage && <StageTag stage={d.stage} class="head-tag" />}
@@ -208,24 +230,67 @@ const started = d.since.toISOString().slice(0, 7);
   .topbar { padding-top: var(--s-3); }
   .home-link { justify-self: start; }
 
-  .project { padding-top: var(--s-6); }
+  .project { padding-top: var(--band-gap); }
 
-  /* Header: sprite, name, one-liner */
-  .head { display: grid; justify-items: start; }
-  /* The header sprite: whole-pixel scale, the exact rect the room's zoom lands on (src/room/header.ts). */
+  /*
+   * The header band: a slice of the room (src/room/header.ts). Full bleed on phones, the wide column
+   * from 640px, the room's own breakpoint. The image is art pixels drawn at a whole-number scale k,
+   * centered on column cx; the object sits on top as its own element, the one the room's zoom and
+   * the work list's transition carry.
+   */
+  .band {
+    --k: var(--k-t);
+    --cols: var(--cols-t);
+    --rows: var(--rows-t);
+    --cx: var(--cx-t);
+    --ox: var(--ox-t);
+    --oy: var(--oy-t);
+    --ow: var(--ow-t);
+    --oh: var(--oh-t);
+    grid-column: full;
+    position: relative;
+    overflow: hidden;
+    height: calc(var(--rows) * var(--k) * 1px);
+    background: #f0e2c8;
+  }
+  .band img { max-width: none; image-rendering: pixelated; }
+  .band-img {
+    position: absolute;
+    top: 0;
+    left: calc(50% - var(--cx) * var(--k) * 1px);
+    width: calc(var(--cols) * var(--k) * 1px);
+    height: 100%;
+  }
   .sprite {
-    display: block;
-    width: calc(var(--sw) * var(--hn) * 1px);
-    height: calc(var(--sh) * var(--hn) * 1px);
-    margin-bottom: var(--s-5);
+    position: absolute;
+    left: calc(50% + (var(--ox) - var(--cx)) * var(--k) * 1px);
+    top: calc(var(--oy) * var(--k) * 1px);
+    width: calc(var(--ow) * var(--k) * 1px);
+    height: calc(var(--oh) * var(--k) * 1px);
     view-transition-class: sprite;
   }
-  .sprite :global(svg) { width: 100%; height: 100%; max-width: none; }
+  .sprite img { width: 100%; height: 100%; }
+  @media (min-width: 640px) {
+    .band {
+      --k: var(--k-w);
+      --cols: var(--cols-w);
+      --rows: var(--rows-w);
+      --cx: var(--cx-w);
+      --ox: var(--ox-w);
+      --oy: var(--oy-w);
+      --ow: var(--ow-w);
+      --oh: var(--oh-w);
+      grid-column: wide;
+    }
+  }
 
-  /* Arriving from the room without a view transition: everything but the sprite fades in around it. */
+  /* Header: name, one-liner */
+  .head { display: grid; justify-items: start; margin-top: var(--s-6); }
+
+  /* Arriving from the room without a view transition: the band is already the zoom's last frame, so
+     everything else fades in around it. */
   :global(html.zoom-arrive) .topbar,
-  :global(html.zoom-arrive) .head > :not(.sprite),
-  :global(html.zoom-arrive) .project > :not(.head),
+  :global(html.zoom-arrive) .project > :not(.band),
   :global(html.zoom-arrive footer) {
     animation: zoom-arrive 0.24s cubic-bezier(0.2, 0.7, 0.3, 1) both;
   }
@@ -360,10 +425,6 @@ const started = d.since.toISOString().slice(0, 7);
   .back { margin-top: var(--s-6); }
 
   @media (min-width: 48rem) {
-    .project { padding-top: var(--s-7); }
-    .sprite {
-      width: calc(var(--sw) * var(--hw) * 1px);
-      height: calc(var(--sh) * var(--hw) * 1px);
-    }
+    .head { margin-top: var(--s-7); }
   }
 </style>
