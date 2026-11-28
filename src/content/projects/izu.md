@@ -14,12 +14,9 @@ facts:
 links:
   - { label: "GitHub", href: "https://github.com/ezzy1630/Izu" }
 images:
-  - src: "../../assets/projects/izu/blocked-land.png"
-    alt: "Terminal session: an agent renames hello to greet in its own izu workspace while a new file on main still calls hello; izu runs the check on the merged result, the check fails, and main stays at Add banner"
-    caption: "The agent renames hello to greet in its own workspace while I add a file on main that still calls hello. Each side passes on its own. izu checks the merged result, the check fails, and main doesn't move. Real output from izu (commit 1c2b328), shown in a terminal frame; the agent is a scripted sed edit."
-  - src: "../../assets/projects/izu/checked-land.png"
-    alt: "Terminal session: the rename is redone on the latest main in a new private change, the check passes on the merged candidate, and izu reports Landed main"
-    caption: "Redone on the latest main, the same check passes on the merged result and izu lands it. Real output from izu (commit 1c2b328), shown in a terminal frame."
+  - src: "../../assets/projects/izu/land-excerpt.png"
+    alt: "Terminal excerpt: izu refuses to land the agent's change because its check failed on the merged code, and izu log main still shows Add banner; after the change is redone on the latest main, the same land command reports Landed main"
+    caption: "Excerpt of real output from izu (commit 1c2b328). First, a land is blocked because the check failed on the merged code, so main stays at Add banner. Then, redone on the latest main, the same check passes and it lands. ⋮ marks skipped lines; long lines wrap."
 draftBody: true
 ---
 
