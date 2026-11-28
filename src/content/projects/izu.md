@@ -1,7 +1,8 @@
 ---
 name: "Izu"
 oneLiner: "Run a swarm of agents on one repo without breaking main. Izu is version control written from scratch in Rust: every agent gets its own workspace, and a change lands only after its checks pass on the exact code being merged."
-tier: also
+tier: room
+sprite: izu
 order: 6
 stage: in-development
 since: 2026-10-04
