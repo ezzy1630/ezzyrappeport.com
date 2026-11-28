@@ -104,13 +104,18 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       rebuild();
     }
   }
+  const fogNote = root.querySelector<HTMLElement>('[data-fog]');
+  function setWeather(w: Weather) {
+    st.weather = w;
+    if (fogNote) fogNote.hidden = w !== 'fog';
+  }
   async function loadWeather() {
     const forced = cfg.overrides ? qs.get('w') : null;
-    if (forced && ['clear', 'cloudy', 'fog', 'rain'].includes(forced)) return void (st.weather = forced as Weather);
+    if (forced && ['clear', 'cloudy', 'fog', 'rain'].includes(forced)) return void setWeather(forced as Weather);
     const key = 'room-weather';
     try {
       const cached = JSON.parse(sessionStorage.getItem(key) ?? 'null');
-      if (cached && Date.now() - cached.at < 20 * 60000) return void (st.weather = weatherFromCode(cached.code));
+      if (cached && Date.now() - cached.at < 20 * 60000) return void setWeather(weatherFromCode(cached.code));
     } catch {}
     try {
       const { lat, lon, timeZone } = cfg.location;
@@ -125,7 +130,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       const j = await r.json();
       const code = j?.current?.weather_code;
       if (typeof code !== 'number') return;
-      st.weather = weatherFromCode(code);
+      setWeather(weatherFromCode(code));
       try {
         sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), code }));
       } catch {}
