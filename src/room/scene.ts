@@ -69,6 +69,9 @@ export interface SceneState {
   ezzy: EzzyPose;
   /** Which head he wears (they differ in the hair); the room lab switches it with ?ezzy=a|b|c. */
   look: E.Look;
+  /** What he wears; the room lab switches it with ?outfit=hoodie|polo&color=forest|cobalt|cream. */
+  outfit: E.OutfitName;
+  color: E.ColorName;
   /** Typing frame toggles while true. */
   typing: boolean;
   /** Commit text typed so far (characters) on the idle screen. */
@@ -80,7 +83,7 @@ export interface SceneState {
 
 export function staticState(phase: Phase = 'day', ids: ObjectId[] = []): SceneState {
   return {
-    t: 0, phase, weather: null, active: null, activeT0: 0, ezzy: 'type', look: E.DEFAULT_LOOK, typing: false,
+    t: 0, phase, weather: null, active: null, activeT0: 0, ezzy: 'type', look: E.DEFAULT_LOOK, outfit: E.DEFAULT_OUTFIT, color: E.DEFAULT_COLOR, typing: false,
     commit: null, typed: 0, stars: false, still: true,
     objects: new Map(ids.map((id) => [id, { in: true, t0: -1e9 }])),
   };
@@ -497,21 +500,22 @@ function drawEzzy(p: Pix, L: Layout, st: SceneState, ox: number) {
   const [x0, y0] = L.ezzy;
   const x = x0 + ox, y = y0;
   const head = E.LOOKS[st.look];
+  const o = E.dressed(st.outfit, st.color);
   const neck = (s: Sprite) => y + E.NECK_DROP + 1 - s.h;
   p.blit(E.CHAIR, x - 4, y + 3);
   const t = st.t;
   if (st.ezzy === 'wave') {
     const f = st.still ? 0 : Math.floor(t / 220) % 2;
     p.blit(head.smile, x - 1, neck(head.smile));
-    p.blit(E.BODY, x, y);
-    p.blit(E.ARM_WAVE[f], x + 9, y - 14);
+    p.blit(o.body, x, y - o.top);
+    p.blit(o.wave[f], x + o.waveAt[0], y + o.waveAt[1]);
     return;
   }
   if (st.ezzy === 'glance') p.blit(head.front, x - 1, neck(head.front));
   else p.blit(head.side, x - 1, neck(head.side));
-  p.blit(E.BODY, x, y);
+  p.blit(o.body, x, y - o.top);
   const f = st.typing && !st.still ? Math.floor(t / 130) % 2 : 0;
-  p.blit(E.ARM_TYPE[f], x + 5, y + 2);
+  p.blit(o.type[f], x + o.typeAt[0], y + o.typeAt[1]);
 }
 
 /* ------------------------------------------------------------------ Mac screen */

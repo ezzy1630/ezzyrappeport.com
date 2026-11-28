@@ -5,7 +5,7 @@
  * Time of day is a palette swap, not a filter: each phase maps every key to a hand-tuned color,
  * so night stays clean instead of dithering to mud. Emissive keys (glow, screen, LED) never darken.
  */
-export const KEYS = '.kKWVqoOnpPmbBDgGryYfFhHLEXcjJus';
+export const KEYS = '.kKWVqoOnpPmbBDgGryYfFhHLEXcjJus1234567890';
 
 export const C = Object.fromEntries([...KEYS].map((ch, i) => [ch, i])) as Record<string, number>;
 
@@ -43,6 +43,17 @@ const BASE: readonly string[] = [
   '#46302a', // J hair (Ezzy)
   '#7a5643', // u hair highlight (Ezzy)
   '#b2705a', // s skin deep: jaw edge and under-chin shadow (Ezzy)
+  // Ezzy's top, three tones (shade, base, light) per color. Outfits are drawn in 1/2/3 and recolored.
+  '#22402e', // 1 forest shade
+  '#31593f', // 2 forest
+  '#4b7a55', // 3 forest light
+  '#253a78', // 4 cobalt shade
+  '#3352a6', // 5 cobalt
+  '#5577c8', // 6 cobalt light
+  '#cbb68f', // 7 cream shade
+  '#f5ecd6', // 8 cream
+  '#fffaee', // 9 cream light
+  '#f6f1e4', // 0 trim: drawstrings and buttons
 ];
 const EMISSIVE = new Set(['L', 'E', 'X']);
 
