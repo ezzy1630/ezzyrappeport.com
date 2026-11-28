@@ -80,7 +80,7 @@ const roomProjects = [
           return (
             <li>
               {link ? (
-                <a href={link.href}><span class="name">{p.data.name}</span><PixelIcon name="arrow-out" /></a>
+                <a class="link-quiet" href={link.href}><span class="name">{p.data.name}</span><PixelIcon name="arrow-out" /></a>
               ) : (
                 <span class="name">{p.data.name}</span>
               )}
@@ -121,8 +121,6 @@ const roomProjects = [
     top: 0.72em;
     width: 4px;
     height: 4px;
-    background: var(--rule);
-    box-shadow: 0 0 0 0 transparent;
     background: #C9BFAF;
   }
   .block { margin-top: var(--s-8); --hang-offset: 1.6rem; }
@@ -156,7 +154,7 @@ const roomProjects = [
   .one { color: var(--muted); }
   .row .one { grid-area: one; color: var(--ink-soft); }
   .row :global(.go) { margin-left: auto; color: var(--muted); opacity: 0.5; transition: opacity 140ms ease, transform 160ms ease, color 140ms ease; }
-  .row:hover :global(.go), .row:focus-visible :global(.go) { opacity: 1; transform: translateX(2px); color: var(--link); }
+  .row:hover :global(.go), .row:focus-visible :global(.go) { opacity: 1; transform: translateX(3px); color: var(--ink); }
 
   /* Wider screens: the sprite hangs beside both lines. */
   @media (min-width: 48rem) {
@@ -174,15 +172,16 @@ const roomProjects = [
   .also { list-style: none; padding: 0; display: grid; gap: var(--s-3); }
   .also li { color: var(--muted); }
   .also a {
+    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-width: var(--tap);
     padding-block: 10px;
     margin-block: -10px;
   }
-  .also a .name { color: var(--link); }
-  .also a:hover .name { color: var(--link-deep); }
-  .also a :global(.pixel-icon) { opacity: 0.7; }
+  /* Short names (Izu) still get a 44px target without pushing the dash away. */
+  .also a::after { content: ''; position: absolute; inset: 0 auto 0 0; width: max(100%, var(--tap)); }
+  .also a .name { color: var(--ink); }
+  .also a :global(.pixel-icon) { color: var(--muted); }
   .also :global(.also-tag) { margin-left: 8px; vertical-align: 1px; }
 </style>

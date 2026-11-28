@@ -68,9 +68,9 @@ const mailto = `mailto:${email}`;
     gap: 6px;
     min-height: var(--tap);
     color: var(--muted);
-    text-decoration-color: color-mix(in srgb, var(--muted) 35%, transparent);
+    text-decoration-color: var(--rule-deep);
   }
-  .dm:hover { color: var(--link); text-decoration-color: currentColor; }
+  .dm:hover { color: var(--ink); text-decoration-color: currentColor; }
   .dm :global(.pixel-icon) { opacity: 0.7; }
 
   /* a: Signature */
@@ -99,10 +99,10 @@ const mailto = `mailto:${email}`;
     color: var(--ink);
     text-decoration-thickness: 2px;
     text-underline-offset: 0.24em;
-    text-decoration-color: #D8CFC1;
+    text-decoration-color: var(--rule-deep);
   }
   .ca-addr:focus-visible { outline-offset: 1px; }
-  .ca-addr:hover { color: var(--link-deep); text-decoration-color: currentColor; }
+  .ca-addr:hover { color: var(--ink); text-decoration-color: currentColor; }
   .ca .dm { font-size: var(--text-sm); margin-top: -4px; }
 
   /* b: Paper slip */
@@ -138,8 +138,8 @@ const mailto = `mailto:${email}`;
     text-decoration-color: #D8CFC1;
     overflow-wrap: anywhere;
   }
-  .cb-main:hover .cb-addr { color: var(--link-deep); text-decoration-color: currentColor; }
-  .cb-main:hover :global(.cb-mail) { color: var(--link); }
+  .cb-main:hover .cb-addr { text-decoration-color: currentColor; }
+  .cb-main:hover :global(.cb-mail) { color: var(--ink); }
   .cb-main:focus-visible { outline-offset: -2px; }
   /* A ticket stub: the copy button sits past a perforation. */
   .cb-stub {
@@ -162,16 +162,17 @@ const mailto = `mailto:${email}`;
     gap: var(--s-2);
     min-height: var(--tap);
     font-weight: 600;
+    color: var(--ink);
     text-decoration: none;
   }
-  .cc-label { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--link) 40%, transparent); }
+  .cc-label { text-decoration: underline; text-decoration-color: var(--rule-deep); }
   .cc-addr {
     font-weight: 450;
     color: var(--ink);
     text-decoration: underline;
     text-decoration-color: #D8CFC1;
   }
-  .cc-link:hover .cc-addr, .cc-link:hover .cc-label { color: var(--link-deep); text-decoration-color: currentColor; }
+  .cc-link:hover .cc-addr, .cc-link:hover .cc-label { text-decoration-color: currentColor; }
   .cc-link :global(.pixel-icon) { transition: transform 160ms ease; }
   .cc-link:hover :global(.pixel-icon) { transform: translateX(3px); }
   .cc-sep { color: var(--muted); }

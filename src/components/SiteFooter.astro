@@ -15,20 +15,20 @@ const commit = live.latestCommit;
       <div class="sig">
         <span class="name">{site.name}</span>
         <p class="email">
-          <a href={`mailto:${site.contact.email}`}>{site.contact.email}</a>
+          <a class="link-quiet" href={`mailto:${site.contact.email}`}>{site.contact.email}</a>
           <CopyEmail email={site.contact.email} text />
         </p>
       </div>
     </div>
 
     <ul class="links" aria-label="Elsewhere">
-      {site.links.map((l) => <li><a href={l.href} rel="me">{l.label}</a></li>)}
+      {site.links.map((l) => <li><a class="link-quiet" href={l.href} rel="me">{l.label}</a></li>)}
     </ul>
 
     {commit && (
       <p class="commit">
         <span class="commit-label">Latest public commit</span>
-        <a href={commit.url}><span class="msg">{commit.message}</span></a>
+        <a class="link-quiet" href={commit.url}><span class="msg">{commit.message}</span></a>
         <span class="commit-meta">{commit.repo.split('/')[1]}, <time datetime={commit.date}>{pacificDate(commit.date)}</time></span>
       </p>
     )}
@@ -66,15 +66,11 @@ const commit = live.latestCommit;
     display: inline-flex;
     align-items: center;
     min-height: var(--tap);
-    color: var(--ink);
-    text-decoration-color: #D8CFC1;
   }
-  .email a:hover { color: var(--link-deep); text-decoration-color: currentColor; }
 
   .commit { display: grid; gap: 2px; max-width: 34rem; line-height: 1.45; }
   .commit-label { color: var(--muted); }
-  .commit a { color: var(--ink); text-decoration-color: var(--rule); font-size: var(--text-base); padding-block: 10px; margin-block: -7px; }
-  .commit a:hover { text-decoration-color: currentColor; }
+  .commit a { font-size: var(--text-base); padding-block: 10px; margin-block: -7px; }
   .msg { overflow-wrap: anywhere; }
 
   @media (min-width: 48rem) {

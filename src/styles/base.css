@@ -53,10 +53,66 @@ a {
 }
 a:hover { color: var(--link-deep); text-decoration-color: currentColor; }
 
+/*
+ * The link color is for links inside reading text. Everything else that navigates is one of two quiet links:
+ *   .link-quiet  ink text on a soft paper-colored underline (names, addresses, footer links); hover inks the line.
+ *   .link-nav    muted text with a pixel arrow and no line (back, home, row actions); hover inks it and nudges the arrow.
+ */
+.link-quiet {
+  color: var(--ink);
+  text-decoration-color: var(--rule-deep);
+}
+.link-quiet:hover { color: var(--ink); text-decoration-color: currentColor; }
+
+.link-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--tap);
+  padding-inline: var(--s-2);
+  margin-inline: calc(-1 * var(--s-2));
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 560;
+  text-decoration: none;
+}
+.link-nav:hover { color: var(--ink); }
+.link-nav .pixel-icon { transition: transform 160ms ease; }
+.link-nav:hover .pixel-icon[data-dir='left'] { transform: translateX(-3px); }
+.link-nav:hover .pixel-icon[data-dir='right'] { transform: translateX(3px); }
+
+/*
+ * The paper tag: small caps label on a slip of paper, slightly crooked, with a hard offset shadow.
+ * Status tags, the draft-wording mark and placeholder labels are all this one object; set --fill to tint it.
+ */
+.paper-tag {
+  --fill: var(--card);
+  --edge: var(--ink);
+  --text: var(--ink);
+  --shadow: var(--rule-deep);
+  display: inline-block;
+  flex: none;
+  padding: 3px 7px 2px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-variant-numeric: lining-nums proportional-nums;
+  white-space: nowrap;
+  color: var(--text);
+  background: var(--fill);
+  border: 1px solid var(--edge);
+  border-radius: 1px;
+  box-shadow: 2px 2px 0 var(--shadow);
+  transform: rotate(-1.5deg);
+}
+
+/* Ink, like the room's own focus outline. */
 :focus-visible {
-  outline: 2px solid var(--link);
+  outline: 2px solid var(--ink);
   outline-offset: 3px;
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
 ::selection { background: var(--selection); color: var(--ink); }
@@ -99,7 +155,7 @@ a:hover { color: var(--link-deep); text-decoration-color: currentColor; }
 .page > .wide { grid-column: wide; }
 .page > .full { grid-column: full; }
 
-/* A section whose label hangs in the left margin on wide screens. */
+/* A section whose label hangs in the left margin on wide screens. Contact's "Email me" uses the same type. */
 .section-label {
   font-size: var(--text-sm);
   font-weight: 620;
