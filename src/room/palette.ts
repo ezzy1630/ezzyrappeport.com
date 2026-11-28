@@ -53,7 +53,7 @@ const BASE: readonly string[] = [
   '#cbb68f', // 7 cream shade
   '#f5ecd6', // 8 cream
   '#fffaee', // 9 cream light
-  '#f6f1e4', // 0 trim: drawstrings and buttons
+  '#d9c7a0', // 0 trim: drawstrings and buttons, a muted cream
 ];
 const EMISSIVE = new Set(['L', 'E', 'X']);
 
