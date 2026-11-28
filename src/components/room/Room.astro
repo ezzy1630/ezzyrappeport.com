@@ -1,9 +1,553 @@
 ---
-// STUB owned by the room lane. Replace entirely; keep the Props shape.
+/**
+ * The room: Ezzy at his desk, every project an object, the whole thing the site's menu.
+ *
+ * Without JavaScript it's a static day picture (rendered here at build time from the same sprite data)
+ * with real links over each object. The script upgrades it to the live canvas.
+ */
 import type { RoomProject, LiveData } from '../../room/contract';
-interface Props { projects: RoomProject[]; live: LiveData }
-const { projects } = Astro.props;
+import { LAYOUTS, type ObjectId } from '../../room/scene';
+import { OBJECT_IDS } from '../../room/sprites/index';
+import { posterDataURI } from '../../room/poster';
+import { site } from '../../data/site';
+
+interface Props {
+  projects: RoomProject[];
+  live: LiveData;
+}
+const { projects, live } = Astro.props;
+
+const known = projects.filter((p) => OBJECT_IDS.includes(p.sprite as ObjectId));
+for (const p of projects)
+  if (!known.includes(p)) console.warn(`[room] no room object for sprite "${p.sprite}" (${p.name}); it won't appear in the room.`);
+
+const buildDay = new Date().toISOString().slice(0, 10);
+const presentNow = known.filter((p) => p.since.slice(0, 10) <= buildDay).map((p) => p.sprite as ObjectId);
+const wide = LAYOUTS.wide;
+const tall = LAYOUTS.tall;
+const posterWide = posterDataURI('wide', presentNow);
+const posterTall = posterDataURI('tall', presentNow);
+
+// Room-tier objects in reading order, then props.
+const ordered = [...known].sort((a, b) => Number(a.tier === 'also') - Number(b.tier === 'also'));
+const rest = (id: string) => {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0;
+  return ((Math.abs(h) % 9) - 4) * 0.9;
+};
+const vars = (p: RoomProject) => {
+  const w = wide.spots[p.sprite as ObjectId]!;
+  const t = tall.spots[p.sprite as ObjectId]!;
+  return [
+    `--wx:${w.hit[0]}`, `--wy:${w.hit[1]}`, `--ww:${w.hit[2]}`, `--wh:${w.hit[3]}`,
+    `--wpx:${w.tag[0]}`, `--wpy:${w.tag[1]}`, `--wd:${w.drop ?? 3}`,
+    `--tx:${t.hit[0]}`, `--ty:${t.hit[1]}`, `--tw:${t.hit[2]}`, `--th:${t.hit[3]}`,
+    `--tpx:${t.tag[0]}`, `--tpy:${t.tag[1]}`, `--td:${t.drop ?? 3}`,
+  ].join(';');
+};
+
+const overrides = import.meta.env.DEV || Astro.url.pathname.startsWith('/room-lab');
+const config = {
+  projects: known.map(({ slug, name, sprite, since, href, oneLiner, tier }) => ({ slug, name, sprite, since, href, oneLiner, tier })),
+  live,
+  location: { lat: site.location.lat, lon: site.location.lon, timeZone: site.location.timeZone },
+  overrides,
+};
+const commit = live.latestCommit;
+const names = known.filter((p) => p.tier !== 'also').map((p) => p.name);
+const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room with a window onto the Santa Cruz coast. Around him: ${names.join(', ')}.`;
 ---
-<section aria-label="Ezzy's desk" data-room-stub>
-  <p>[room goes here: {projects.length} objects]</p>
+
+<section class="room" data-room aria-label="Ezzy's desk. Each object is a project." data-config={JSON.stringify(config)}>
+  <div class="room-stage" data-stage>
+    <script is:inline>
+      // Before first paint: at night, hide the day poster so it doesn't flash before the canvas draws.
+      (function () {
+        var r = document.currentScript.closest('[data-room]');
+        r.setAttribute('data-js', '');
+        try {
+          var h = +new Date().toLocaleString('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' });
+          if (h < 7 || h >= 17) r.setAttribute('data-dark', '');
+        } catch (e) {}
+      })();
+    </script>
+    <canvas class="room-canvas" data-canvas aria-hidden="true"></canvas>
+    <div class="room-core" data-core>
+      <img class="room-poster room-poster--wide" src={posterWide} width={wide.w} height={wide.h} alt={alt} decoding="async" />
+      <img class="room-poster room-poster--tall" src={posterTall} width={tall.w} height={tall.h} alt={alt} decoding="async" />
+      <div
+        class="room-ezzy"
+        data-ezzy
+        aria-hidden="true"
+        style={`--wx:${wide.ezzy[0] - 4};--wy:${wide.ezzy[1] - 16};--ww:26;--wh:48;--tx:${tall.ezzy[0] - 4};--ty:${tall.ezzy[1] - 16};--tw:26;--th:48`}
+      >
+      </div>
+      <ul class="room-objects">
+        {
+          ordered.map((p) => (
+            <li>
+              <a
+                class="room-obj"
+                href={p.href}
+                data-id={p.sprite}
+                data-tier={p.tier ?? 'room'}
+                aria-describedby={`room-d-${p.sprite}`}
+                style={vars(p)}
+                data-gone={presentNow.includes(p.sprite as ObjectId) ? undefined : ''}
+              >
+                <span class="room-tag" data-tag data-rest={rest(p.sprite)} style={`--swing:${rest(p.sprite)}deg`}>
+                  <span class="room-tag-label">{p.name}</span>
+                </span>
+              </a>
+              <span class="room-sr" id={`room-d-${p.sprite}`}>
+                {p.oneLiner}
+              </span>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+    <div class="room-card" data-card hidden>
+      <p class="room-card-name" data-card-name></p>
+      <p class="room-card-line" data-card-line></p>
+      <p class="room-card-meta" data-card-meta hidden></p>
+      <a class="room-card-open" data-card-open href="#">Open</a>
+    </div>
+  </div>
+
+  <div class="room-time" data-timeline>
+    <div class="room-time-head">
+      <span class="room-time-title" id="room-time-title">Desk over time</span>
+      <span class="room-time-when" data-when aria-hidden="true">Today</span>
+    </div>
+    <div class="room-time-track">
+      <input type="range" min="0" max="1" value="1" step="1" aria-labelledby="room-time-title" />
+      <span class="room-time-ticks" aria-hidden="true">
+        {ordered.map((p) => <span class="room-time-tick" data-tick={p.sprite} data-tier={p.tier ?? 'room'} />)}
+      </span>
+    </div>
+    <div class="room-time-ends">
+      <span data-start>Nov 2025</span>
+      <button type="button" data-today>Today</button>
+    </div>
+  </div>
+
+  {
+    commit && (
+      <p class="room-sr">
+        On the Mac: the latest public commit, “{commit.message.split('\n')[0]}”, in {commit.repo}.
+      </p>
+    )
+  }
 </section>
+
+<script>
+  import { mountRoom, type RoomConfig } from '../../room/runtime';
+  document.querySelectorAll<HTMLElement>('[data-room]').forEach((root) => {
+    try {
+      const cfg = JSON.parse(root.dataset.config ?? '{}') as RoomConfig;
+      mountRoom(root, cfg);
+    } catch (e) {
+      root.removeAttribute('data-js');
+      console.error('[room]', e);
+    }
+  });
+</script>
+
+<style>
+  .room {
+    /* Scale and composition are decided here; the script reads them back, so CSS and canvas agree. */
+    --s: 4;
+    --layout: wide;
+    --W: 256;
+    --H: 144;
+    --floor: 104;
+    --paper: #f5f1ea;
+    --ink: #24212b;
+    --muted: #6b6672;
+    --rule: #e4ddd1;
+    --link: #2c6a86;
+    --tag: #fdf8ee;
+    position: relative;
+    color: var(--ink);
+  }
+  @media (max-width: 1099px) {
+    .room { --s: 3; }
+  }
+  @media (max-width: 799px) {
+    .room { --s: 2; }
+  }
+  @media (max-width: 639px) {
+    .room { --s: 3; --layout: tall; --W: 120; --H: 204; --floor: 156; }
+  }
+  @media (max-width: 359px) {
+    .room { --s: 2; }
+  }
+  @media (min-width: 1700px) and (min-height: 1050px) {
+    .room { --s: 5; }
+  }
+
+  .room-stage {
+    position: relative;
+    width: calc(var(--W) * var(--s) * 1px);
+    max-width: 100%;
+    height: calc(var(--H) * var(--s) * 1px);
+    margin: 0 auto;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  @media (max-width: 639px) {
+    .room-stage {
+      /* Full bleed on phones; the canvas extends the walls to the edges. */
+      width: 100vw;
+      max-width: none;
+      margin-left: calc(50% - 50vw);
+      background: linear-gradient(#f0e2c8 0 calc(var(--floor) * var(--s) * 1px), #c7864f 0);
+    }
+    .room[data-dark] .room-stage { background: #3e3e5a; }
+  }
+
+  .room-canvas {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: none;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  .room[data-live] .room-canvas { display: block; }
+
+  .room-core {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: calc(var(--W) * var(--s) * 1px);
+    height: calc(var(--H) * var(--s) * 1px);
+    margin-left: calc(var(--W) * var(--s) * -0.5px);
+  }
+  .room-poster {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+  .room-poster--tall { display: none; }
+  @media (max-width: 639px) {
+    .room-poster--wide { display: none; }
+    .room-poster--tall { display: block; }
+  }
+  .room[data-dark] .room-poster,
+  .room[data-live] .room-poster { visibility: hidden; }
+
+  .room-objects {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .room-obj,
+  .room-ezzy {
+    --x: var(--wx);
+    --y: var(--wy);
+    --w: var(--ww);
+    --h: var(--wh);
+    --px: var(--wpx);
+    --py: var(--wpy);
+    --drop: var(--wd);
+    position: absolute;
+    left: calc(var(--x) * var(--s) * 1px);
+    top: calc(var(--y) * var(--s) * 1px);
+    width: calc(var(--w) * var(--s) * 1px);
+    height: calc(var(--h) * var(--s) * 1px);
+    color: var(--ink);
+    text-decoration: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  @media (max-width: 639px) {
+    .room-obj,
+    .room-ezzy {
+      --x: var(--tx);
+      --y: var(--ty);
+      --w: var(--tw);
+      --h: var(--th);
+      --px: var(--tpx);
+      --py: var(--tpy);
+      --drop: var(--td);
+    }
+  }
+  .room-ezzy { display: none; cursor: default; }
+  .room[data-live] .room-ezzy { display: block; }
+  .room-obj[data-gone] { visibility: hidden; pointer-events: none; }
+  .room-obj:focus { outline: none; }
+  .room-obj:focus-visible::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+    border: 2px dashed var(--ink);
+    border-radius: 3px;
+  }
+
+  /* Paper tags hang from a pin on a short string and swing about the pin. */
+  .room-tag {
+    position: absolute;
+    left: calc((var(--px) - var(--x)) * var(--s) * 1px);
+    top: calc((var(--py) - var(--y)) * var(--s) * 1px);
+    width: 0;
+    height: 0;
+    transform: rotate(var(--swing, 0deg));
+    transform-origin: 0 0;
+    pointer-events: auto;
+  }
+  .room-tag::before {
+    content: '';
+    position: absolute;
+    left: -0.5px;
+    top: 0;
+    width: 1px;
+    height: calc(var(--drop) * var(--s) * 1px);
+    background: rgba(36, 33, 43, 0.55);
+  }
+  .room-tag::after {
+    content: '';
+    position: absolute;
+    left: -2px;
+    top: -2px;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--ink);
+  }
+  .room-tag-label {
+    position: absolute;
+    left: 0;
+    top: calc(var(--drop) * var(--s) * 1px);
+    transform: translateX(-50%);
+    padding: 4px 7px 4px;
+    white-space: nowrap;
+    font-family: inherit;
+    font-weight: 600;
+    font-size: 13px;
+    line-height: 1.1;
+    letter-spacing: 0.01em;
+    color: var(--ink);
+    background: var(--tag);
+    border: 1px solid #d8cbb3;
+    border-radius: 2px;
+    box-shadow: 0 1px 0 #d8cbb3, 1px 2px 0 rgba(36, 33, 43, 0.1);
+    transition: background-color 0.15s, border-color 0.15s;
+  }
+  .room-tag-label::before {
+    /* the punched hole the string goes through */
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: -1px;
+    width: 3px;
+    height: 3px;
+    margin-left: -1.5px;
+    background: rgba(36, 33, 43, 0.55);
+    border-radius: 0 0 2px 2px;
+  }
+  .room-obj[data-on] .room-tag-label {
+    background: #fff4cf;
+    border-color: #c9a85a;
+  }
+  .room-obj[data-tier='also'] .room-tag { opacity: 0; transition: opacity 0.15s; }
+  .room-obj[data-tier='also'][data-on] .room-tag { opacity: 1; }
+  .room:not([data-live]) .room-obj[data-tier='also'] .room-tag { opacity: 1; }
+  @media (min-width: 640px) {
+    .room-tag-label { font-size: 13px; }
+  }
+  @media (min-width: 1100px) {
+    .room-tag-label { font-size: 14px; padding: 5px 8px; }
+  }
+
+  /* The card: name and one-liner. Desktop shows it on hover; phones pin it on the first tap. */
+  .room-card {
+    position: absolute;
+    z-index: 5;
+    width: 340px;
+    box-sizing: border-box;
+    padding: 14px 16px 12px;
+    background: #fffcf6;
+    border: 1px solid #d8cbb3;
+    border-radius: 4px;
+    box-shadow: 0 1px 0 #d8cbb3, 0 10px 24px -12px rgba(36, 33, 43, 0.35);
+    pointer-events: none;
+    animation: room-card-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .room-card[data-pinned] { pointer-events: auto; }
+  .room-card[hidden] { display: none; }
+  .room-card-name {
+    margin: 0 0 4px;
+    font-weight: 650;
+    font-size: 17px;
+    line-height: 1.2;
+  }
+  .room-card-line {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.45;
+    color: #3d3945;
+  }
+  .room-card-meta {
+    margin: 6px 0 0;
+    font-size: 14px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .room-card-open {
+    display: none;
+  }
+  @media (hover: none), (max-width: 639px) {
+    .room-card-open {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      margin-top: 10px;
+      padding: 0 18px;
+      font-weight: 600;
+      font-size: 16px;
+      color: var(--paper);
+      background: var(--ink);
+      border-radius: 4px;
+      text-decoration: none;
+    }
+  }
+  @media (max-width: 639px) {
+    .room-card {
+      left: 12px !important;
+      right: 12px;
+      width: auto;
+      padding: 14px 16px 14px;
+    }
+    .room-card-line { font-size: 16px; }
+  }
+  @keyframes room-card-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+
+  /* Desk over time. */
+  .room-time {
+    display: none;
+    box-sizing: border-box;
+    width: calc(var(--W) * var(--s) * 1px);
+    max-width: 100%;
+    margin: 10px auto 0;
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .room[data-live] .room-time { display: block; }
+  @media (max-width: 639px) {
+    .room-time { width: auto; padding: 0 16px; }
+  }
+  .room-time-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .room-time-title { font-weight: 500; }
+  .room-time-when {
+    font-weight: 600;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .room-time-track {
+    position: relative;
+    height: 36px;
+  }
+  .room-time-ticks {
+    position: absolute;
+    left: 9px;
+    right: 9px;
+    top: 50%;
+    height: 0;
+    pointer-events: none;
+  }
+  .room-time-tick {
+    position: absolute;
+    top: -3px;
+    width: 6px;
+    height: 6px;
+    margin-left: -3px;
+    background: var(--paper);
+    border: 1.5px solid var(--ink);
+    box-sizing: border-box;
+    transform: rotate(45deg);
+  }
+  .room-time-tick[data-tier='also'] { width: 4px; height: 4px; margin-left: -2px; top: -2px; border-width: 1px; }
+  .room-time input {
+    -webkit-appearance: none;
+    appearance: none;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  .room-time input::-webkit-slider-runnable-track {
+    height: 2px;
+    background: var(--rule);
+    border-radius: 1px;
+  }
+  .room-time input::-moz-range-track {
+    height: 2px;
+    background: var(--rule);
+  }
+  .room-time input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 18px;
+    height: 24px;
+    margin-top: -11px;
+    background: var(--tag);
+    border: 1.5px solid var(--ink);
+    border-radius: 3px;
+    box-shadow: 1px 2px 0 rgba(36, 33, 43, 0.15);
+  }
+  .room-time input::-moz-range-thumb {
+    width: 16px;
+    height: 22px;
+    background: var(--tag);
+    border: 1.5px solid var(--ink);
+    border-radius: 3px;
+  }
+  .room-time input:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 4px; }
+  .room-time-ends {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: -4px;
+  }
+  .room-time-ends button {
+    min-height: 44px;
+    margin-right: -10px;
+    padding: 0 10px;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--link);
+    cursor: pointer;
+    visibility: hidden;
+  }
+  .room[data-past] .room-time-ends button { visibility: visible; }
+
+  .room-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .room-card { animation: none; }
+    .room-tag-label { transition: none; }
+  }
+</style>

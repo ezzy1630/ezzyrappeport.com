@@ -1,0 +1,85 @@
+---
+/**
+ * Room lab (dev page, not linked from the site): the room with every project, including the
+ * also-tier props, and every sprite. Force the clock with ?t=21:00 (or ?t=night) and weather with ?w=fog.
+ */
+import { getCollection } from 'astro:content';
+import Room from '../components/room/Room.astro';
+import Sprite from '../components/room/Sprite.astro';
+import type { LiveData, RoomProject } from '../room/contract';
+import { getLiveData } from '../data/live';
+
+const entries = (await getCollection('projects')).sort((a, b) => a.data.order - b.data.order);
+const alsoSprites: Record<string, string> = { flowe: 'flowe', coops: 'coops', mathpilot: 'mathpilot' };
+const projects: RoomProject[] = entries
+  .filter((e) => e.data.tier === 'room' || alsoSprites[e.id])
+  .map((e) => ({
+    slug: e.id,
+    name: e.data.name,
+    sprite: e.data.sprite ?? alsoSprites[e.id],
+    since: e.data.since.toISOString().slice(0, 10),
+    href: e.data.tier === 'room' ? `/work/${e.id}/` : '/#also',
+    oneLiner: e.data.oneLiner,
+    tier: e.data.tier,
+  }));
+
+// Real data only. The pages lane fills getLiveData(); until then the lab asks GitHub directly.
+let live: LiveData = await getLiveData();
+async function gh(path: string) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 5000);
+  try {
+    const headers: Record<string, string> = { accept: 'application/vnd.github+json', 'user-agent': 'room-lab' };
+    if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+    const r = await fetch('https://api.github.com' + path, { signal: ctl.signal, headers });
+    return r.ok ? await r.json() : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+if (live.downrightStars === undefined) {
+  const repo = await gh('/repos/ezzy1630/Downright');
+  if (typeof repo?.stargazers_count === 'number') live = { ...live, downrightStars: repo.stargazers_count };
+}
+if (!live.latestCommit) {
+  const events = await gh('/users/ezzy1630/events/public?per_page=30');
+  const push = Array.isArray(events) ? events.find((e: any) => e.type === 'PushEvent' && e.payload?.head) : null;
+  const c = push ? await gh(`/repos/${push.repo.name}/commits/${push.payload.head}`) : null;
+  if (c?.commit?.message) live = { ...live, latestCommit: { repo: push.repo.name, message: c.commit.message, date: c.commit.author?.date ?? push.created_at, url: c.html_url } };
+}
+const ids = ['ezzy', ...projects.map((p) => p.sprite)];
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>Room lab</title>
+    <style>
+      body { margin: 0; background: #f5f1ea; color: #24212b; font: 16px/1.5 system-ui, sans-serif; }
+      main { max-width: 1440px; margin: 0 auto; padding: 32px 20px 80px; }
+      @media (max-width: 639px) { main { padding-top: 0; } }
+      h2 { font-size: 15px; font-weight: 600; color: #6b6672; margin: 64px 0 12px; }
+      .sprites { display: flex; flex-wrap: wrap; gap: 24px; align-items: end; }
+      .sprites figure { margin: 0; text-align: center; font-size: 13px; color: #6b6672; }
+      nav a { color: #2c6a86; margin-right: 14px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <Room projects={projects} live={live} />
+      <h2>Sprites at 4×</h2>
+      <div class="sprites">
+        {ids.map((id) => (<figure><Sprite id={id} scale={4} label={id} /><figcaption>{id}</figcaption></figure>))}
+      </div>
+      <h2>Force the clock and weather</h2>
+      <nav>
+        {['07:10', '12:00', '16:50', '21:00'].map((t) => <a href={`?t=${t}`}>{t}</a>)}
+        {['clear', 'cloudy', 'fog', 'rain'].map((w) => <a href={`?w=${w}`}>{w}</a>)}
+      </nav>
+    </main>
+  </body>
+</html>

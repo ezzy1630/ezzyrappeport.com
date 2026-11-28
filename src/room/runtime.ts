@@ -1,0 +1,525 @@
+/**
+ * The room in the browser: canvas renderer, the menu behavior, the desk-over-time scrubber,
+ * the live window, and the paper tags' spring physics. No dependencies.
+ *
+ * Rendering: drawScene() writes palette indices into an art-resolution buffer, the light mask picks
+ * a palette per pixel, and the frame is blitted to the visible canvas at an integer device scale with
+ * smoothing off. `camera` is applied at that blit, so a later zoom into an object's `box` is one tween.
+ */
+import { Pix } from './gfx.ts';
+import { palette32, type Phase } from './palette.ts';
+import { drawScene, lightMask, LAYOUTS, type Layout, type ObjectId, type SceneState } from './scene.ts';
+import { pacificToday, phaseAt, weatherFromCode, type Weather } from './sky.ts';
+import type { LiveData, RoomProject } from './contract.ts';
+
+export interface RoomConfig {
+  projects: RoomProject[];
+  live: LiveData;
+  location: { lat: number; lon: number; timeZone: string };
+  /** Honor ?t=21:00 and ?w=fog overrides (dev and the room lab only). */
+  overrides: boolean;
+}
+
+interface TagState {
+  el: HTMLElement;
+  rest: number;
+  a: number;
+  v: number;
+}
+
+const DAY = 86400000;
+const now = () => performance.now();
+
+export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
+  const stage = root.querySelector<HTMLElement>('[data-stage]')!;
+  const core = root.querySelector<HTMLElement>('[data-core]')!;
+  const canvas = root.querySelector<HTMLCanvasElement>('[data-canvas]')!;
+  const card = root.querySelector<HTMLElement>('[data-card]')!;
+  const cardName = card.querySelector<HTMLElement>('[data-card-name]')!;
+  const cardLine = card.querySelector<HTMLElement>('[data-card-line]')!;
+  const cardMeta = card.querySelector<HTMLElement>('[data-card-meta]')!;
+  const cardOpen = card.querySelector<HTMLAnchorElement>('[data-card-open]')!;
+  const ezzyHit = root.querySelector<HTMLElement>('[data-ezzy]')!;
+  const timeline = root.querySelector<HTMLElement>('[data-timeline]');
+  const range = timeline?.querySelector<HTMLInputElement>('input[type=range]') ?? null;
+  const when = timeline?.querySelector<HTMLElement>('[data-when]') ?? null;
+  const todayBtn = timeline?.querySelector<HTMLButtonElement>('[data-today]') ?? null;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const links = new Map<ObjectId, HTMLAnchorElement>();
+  root.querySelectorAll<HTMLAnchorElement>('a[data-id]').forEach((a) => links.set(a.dataset.id as ObjectId, a));
+  const projects = new Map<ObjectId, RoomProject>(cfg.projects.map((p) => [p.sprite as ObjectId, p]));
+  const tags = new Map<ObjectId, TagState>();
+  links.forEach((a, id) => {
+    const el = a.querySelector<HTMLElement>('[data-tag]');
+    if (el) {
+      const rest = Number(el.dataset.rest ?? 0);
+      tags.set(id, { el, rest, a: rest, v: 0 });
+    }
+  });
+
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const qs = new URLSearchParams(location.search);
+
+  const st: SceneState = {
+    t: 0,
+    phase: 'day',
+    weather: null,
+    objects: new Map(),
+    active: null,
+    activeT0: 0,
+    ezzy: 'type',
+    typing: false,
+    commit: cfg.live.latestCommit ? { repo: cfg.live.latestCommit.repo.split('/').pop() ?? '', message: cfg.live.latestCommit.message.split('\n')[0] } : null,
+    typed: 0,
+    stars: typeof cfg.live.downrightStars === 'number',
+    still: reduce.matches,
+  };
+
+  /* ---------------------------------------------------------------- time of day and weather */
+
+  function clockDate(): Date {
+    const t = cfg.overrides ? qs.get('t') : null;
+    return (t && pacificToday(t, cfg.location.timeZone)) || new Date();
+  }
+  function updatePhase() {
+    const forced = cfg.overrides ? qs.get('t') : null;
+    const named = forced && ['morning', 'day', 'dusk', 'night'].includes(forced) ? (forced as Phase) : null;
+    const phase = named ?? phaseAt(clockDate(), cfg.location.lat, cfg.location.lon, cfg.location.timeZone);
+    if (phase !== st.phase) {
+      st.phase = phase;
+      root.dataset.phase = phase;
+      rebuild();
+    }
+  }
+  async function loadWeather() {
+    const forced = cfg.overrides ? qs.get('w') : null;
+    if (forced && ['clear', 'cloudy', 'fog', 'rain'].includes(forced)) return void (st.weather = forced as Weather);
+    const key = 'room-weather';
+    try {
+      const cached = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+      if (cached && Date.now() - cached.at < 20 * 60000) return void (st.weather = weatherFromCode(cached.code));
+    } catch {}
+    try {
+      const { lat, lon, timeZone } = cfg.location;
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 6000);
+      const r = await fetch(
+        `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=weather_code,temperature_2m,is_day&timezone=${encodeURIComponent(timeZone)}`,
+        { signal: ctl.signal },
+      );
+      clearTimeout(timer);
+      if (!r.ok) return;
+      const j = await r.json();
+      const code = j?.current?.weather_code;
+      if (typeof code !== 'number') return;
+      st.weather = weatherFromCode(code);
+      try {
+        sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), code }));
+      } catch {}
+      dirty = true;
+      if (st.still) frame();
+    } catch {
+      // No weather: the window shows plain time of day.
+    }
+  }
+
+  /* ---------------------------------------------------------------- layout and canvas */
+
+  let L: Layout = LAYOUTS.wide;
+  let scale = 4;
+  let W = L.w;
+  let pix = new Pix(W, L.h);
+  let mask = new Uint8Array(0);
+  let pals: Uint32Array[] = [];
+  let off: HTMLCanvasElement | null = null;
+  let offCtx: CanvasRenderingContext2D | null = null;
+  let img: ImageData | null = null;
+  let img32: Uint32Array | null = null;
+  let dpr = 1;
+  /** Camera over the art buffer, in art pixels. Zooming into a spot's `box` later is a tween of this. */
+  const camera = { x: 0, y: 0, zoom: 1 };
+
+  function measure() {
+    const cs = getComputedStyle(root);
+    const s = parseInt(cs.getPropertyValue('--s')) || 3;
+    const name = cs.getPropertyValue('--layout').trim() === 'tall' ? 'tall' : 'wide';
+    const nextL = LAYOUTS[name];
+    const sw = stage.clientWidth;
+    const nextW = name === 'tall' ? Math.max(nextL.w, Math.floor(sw / s)) : nextL.w;
+    const nextDpr = Math.max(1, Math.round(s * (window.devicePixelRatio || 1))) / s;
+    if (nextL === L && s === scale && nextW === W && nextDpr === dpr && img) return;
+    L = nextL;
+    scale = s;
+    W = nextW;
+    dpr = nextDpr;
+    pix = new Pix(W, L.h);
+    off = document.createElement('canvas');
+    off.width = W;
+    off.height = L.h;
+    offCtx = off.getContext('2d');
+    img = offCtx!.createImageData(W, L.h);
+    img32 = new Uint32Array(img.data.buffer);
+    const k = Math.round(s * dpr);
+    canvas.width = W * k;
+    canvas.height = L.h * k;
+    canvas.style.width = W * s + 'px';
+    canvas.style.height = L.h * s + 'px';
+    const left = Math.round((sw - W * s) / 2);
+    canvas.style.left = left + 'px';
+    const ox = Math.floor((W - L.w) / 2);
+    core.style.left = left + ox * s + 'px';
+    core.style.marginLeft = '0';
+    rebuild();
+  }
+
+  function rebuild() {
+    mask = lightMask(L, W, st.phase, st);
+    pals = [0, 1, 2, 3, 4].map((lv) => palette32(st.phase, lv));
+    dirty = true;
+  }
+
+  function frame() {
+    if (!img || !img32 || !offCtx || !off) return;
+    drawScene(pix, L, st);
+    const d = pix.d;
+    for (let i = 0; i < d.length; i++) img32[i] = pals[mask[i]][d[i]];
+    offCtx.putImageData(img, 0, 0);
+    ctx!.imageSmoothingEnabled = false;
+    const k = canvas.width / W;
+    ctx!.clearRect(0, 0, canvas.width, canvas.height);
+    ctx!.drawImage(off, camera.x, camera.y, W / camera.zoom, L.h / camera.zoom, 0, 0, W * k, L.h * k);
+    dirty = false;
+  }
+
+  /* ---------------------------------------------------------------- objects over time */
+
+  const sinceOf = (p: RoomProject) => new Date(p.since + 'T12:00:00').getTime();
+  const firstSince = Math.min(...cfg.projects.map(sinceOf));
+  const start = new Date(new Date(firstSince).getFullYear(), new Date(firstSince).getMonth(), 1).getTime();
+  const todayMs = Date.now();
+  const span = Math.max(1, Math.round((todayMs - start) / DAY));
+  let dateMs = todayMs;
+
+  function applyDate(ms: number, animate: boolean) {
+    dateMs = ms;
+    let count = 0;
+    for (const [id, p] of projects) {
+      const want = sinceOf(p) <= ms;
+      const cur = st.objects.get(id);
+      if (want) count++;
+      if (!cur || cur.in !== want) {
+        if (!cur && !want) continue;
+        st.objects.set(id, { in: want, t0: animate && !st.still ? st.t : -1e9 });
+        const a = links.get(id);
+        if (a) {
+          a.toggleAttribute('data-gone', !want);
+          a.tabIndex = want ? 0 : -1;
+          a.setAttribute('aria-hidden', want ? 'false' : 'true');
+        }
+        if (!want && (st.active === id || selected === id)) deselect();
+        if (want && animate) kick(id, 1);
+      }
+    }
+    if (range && when) {
+      const atToday = ms >= todayMs - DAY / 2;
+      const label = atToday ? 'Today' : new Date(ms).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+      when.textContent = label;
+      range.setAttribute('aria-valuetext', `${atToday ? 'Today' : new Date(ms).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}: ${count} ${count === 1 ? 'project' : 'projects'} on the desk`);
+      root.toggleAttribute('data-past', !atToday);
+    }
+    dirty = true;
+    if (st.still) frame();
+  }
+
+  if (range) {
+    range.min = '0';
+    range.max = String(span);
+    range.value = String(span);
+    range.addEventListener('input', () => {
+      applyDate(Math.min(todayMs, start + Number(range.value) * DAY), true);
+      wake();
+    });
+    timeline!.querySelectorAll<HTMLElement>('[data-tick]').forEach((tick) => {
+      const p = projects.get(tick.dataset.tick as ObjectId);
+      if (p) tick.style.left = `${((sinceOf(p) - start) / (todayMs - start)) * 100}%`;
+    });
+    const startLabel = timeline!.querySelector<HTMLElement>('[data-start]');
+    if (startLabel) startLabel.textContent = new Date(start).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+    todayBtn?.addEventListener('click', () => {
+      range.value = String(span);
+      applyDate(todayMs, true);
+      wake();
+    });
+  }
+
+  /* ---------------------------------------------------------------- selection and the card */
+
+  let selected: ObjectId | null = null;
+  let hovered: ObjectId | null = null;
+  let focused: ObjectId | null = null;
+  let lastPointer = 'mouse';
+
+  function setActive() {
+    const next = selected ?? hovered ?? focused;
+    if (next !== st.active) {
+      st.active = next;
+      st.activeT0 = st.t;
+      links.forEach((a, id) => a.toggleAttribute('data-on', id === next));
+      if (next === 'etch' || st.phase !== 'day') rebuild();
+      showCard(next);
+      dirty = true;
+      if (st.still) frame();
+    }
+  }
+
+  function showCard(id: ObjectId | null) {
+    if (!id) {
+      card.hidden = true;
+      return;
+    }
+    const p = projects.get(id);
+    const spot = L.spots[id];
+    if (!p || !spot) return void (card.hidden = true);
+    cardName.textContent = p.name;
+    cardLine.textContent = p.oneLiner;
+    const stars = id === 'downright' && typeof cfg.live.downrightStars === 'number' ? cfg.live.downrightStars : null;
+    cardMeta.textContent = stars !== null ? `★ ${stars.toLocaleString('en-US')} on GitHub` : '';
+    cardMeta.hidden = stars === null;
+    cardOpen.href = p.href;
+    cardOpen.textContent = p.tier === 'also' ? 'See it' : 'Open';
+    card.hidden = false;
+    card.toggleAttribute('data-pinned', selected === id);
+    // Place it: phones pin it across the floor; desktop hangs it under the object.
+    const coreLeft = core.offsetLeft;
+    const sw = stage.clientWidth;
+    if (L.name === 'tall') {
+      card.style.left = '';
+      card.style.top = L.cardY * scale + 'px';
+    } else {
+      const cw = card.offsetWidth || 340;
+      const cx = coreLeft + (spot.box[0] + spot.box[2] / 2) * scale;
+      card.style.left = Math.max(8, Math.min(sw - cw - 8, cx - cw / 2)) + 'px';
+      card.style.top = L.cardY * scale + 'px';
+    }
+  }
+
+  function select(id: ObjectId) {
+    selected = id;
+    kick(id, 1);
+    setActive();
+  }
+  function deselect() {
+    selected = null;
+    setActive();
+  }
+
+  links.forEach((a, id) => {
+    a.addEventListener('pointerdown', (e) => (lastPointer = e.pointerType));
+    a.addEventListener('pointerenter', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      hovered = id;
+      kick(id, e.movementX < 0 ? -1 : 1);
+      setActive();
+      wake();
+    });
+    a.addEventListener('pointerleave', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      if (hovered === id) hovered = null;
+      setActive();
+    });
+    a.addEventListener('focus', () => {
+      focused = id;
+      setActive();
+      wake();
+    });
+    a.addEventListener('blur', () => {
+      if (focused === id) focused = null;
+      setActive();
+    });
+    a.addEventListener('click', (e) => {
+      // Touch: the first tap selects, the second opens.
+      if ((lastPointer === 'touch' || lastPointer === 'pen') && selected !== id) {
+        e.preventDefault();
+        select(id);
+        wake();
+      }
+    });
+  });
+
+  // Tapping the room anywhere else lets go of the selection.
+  stage.addEventListener('click', (e) => {
+    const t = e.target as HTMLElement;
+    if (t.closest('a[data-id]') || t.closest('[data-card]') || t.closest('[data-ezzy]')) return;
+    if (selected) deselect();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && (selected || focused)) {
+      selected = null;
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      setActive();
+    }
+  });
+
+  // Arrow keys walk the objects in reading order for the current layout.
+  root.addEventListener('keydown', (e) => {
+    const cur = (document.activeElement as HTMLElement | null)?.closest?.('a[data-id]') as HTMLAnchorElement | null;
+    if (!cur) return;
+    const dir = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    const order = [...links.entries()]
+      .filter(([id, a]) => !a.hasAttribute('data-gone') && L.spots[id])
+      .sort(([a], [b]) => {
+        const A = L.spots[a]!.box, B = L.spots[b]!.box;
+        const ay = Math.floor((A[1] + A[3]) / 24), by = Math.floor((B[1] + B[3]) / 24);
+        return ay - by || A[0] - B[0];
+      })
+      .map(([, a]) => a);
+    const i = order.indexOf(cur);
+    order[(i + dir + order.length) % order.length]?.focus();
+  });
+
+  /* ---------------------------------------------------------------- Ezzy */
+
+  let ezzyUntil = 0;
+  let nextGlance = 9000 + Math.random() * 5000;
+  let nextBurst = 0;
+  let typedAcc = 0;
+  let holdUntil = 0;
+  function wave(ms = 1800) {
+    st.ezzy = 'wave';
+    ezzyUntil = st.t + ms;
+    dirty = true;
+    if (st.still) frame();
+  }
+  ezzyHit.addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'mouse') (wave(), wake());
+  });
+  ezzyHit.addEventListener('click', () => (wave(), wake()));
+
+  function behave(dt: number) {
+    if (st.ezzy !== 'type' && st.t > ezzyUntil) {
+      st.ezzy = 'type';
+      dirty = true;
+    }
+    if (st.ezzy === 'type' && st.t > nextGlance && !st.active) {
+      st.ezzy = 'glance';
+      ezzyUntil = st.t + 1500;
+      nextGlance = st.t + 11000 + Math.random() * 7000;
+      dirty = true;
+    }
+    if (st.t > nextBurst) {
+      st.typing = !st.typing;
+      nextBurst = st.t + (st.typing ? 1600 + Math.random() * 2600 : 500 + Math.random() * 1500);
+    }
+    if (st.typing && st.ezzy === 'type' && st.t > holdUntil) {
+      typedAcc += dt;
+      if (typedAcc > 110) {
+        typedAcc = 0;
+        st.typed++;
+        const total = st.commit ? st.commit.message.length + 8 : 60;
+        if (st.commit && st.typed > total) {
+          holdUntil = st.t + 5000;
+          st.typed = 0;
+        }
+        if (!st.commit && st.typed > 600) st.typed = 0;
+      }
+    }
+  }
+
+  /* ---------------------------------------------------------------- tag springs */
+
+  function kick(id: ObjectId, dir: number) {
+    const tag = tags.get(id);
+    if (!tag || st.still) return;
+    tag.v += dir * 160;
+    springing = true;
+  }
+  let springing = false;
+  function springs(dt: number) {
+    let moving = false;
+    const s = Math.min(dt, 1000 / 30) / 1000;
+    tags.forEach((g) => {
+      const acc = -70 * (g.a - g.rest) - 5 * g.v;
+      g.v += acc * s;
+      g.a += g.v * s;
+      if (Math.abs(g.v) > 0.05 || Math.abs(g.a - g.rest) > 0.05) moving = true;
+      else (g.a = g.rest), (g.v = 0);
+      g.el.style.setProperty('--swing', g.a.toFixed(2) + 'deg');
+    });
+    springing = moving;
+  }
+
+  /* ---------------------------------------------------------------- loop and lifecycle */
+
+  let dirty = true;
+  let visible = true;
+  let raf = 0;
+  let last = 0;
+  let acc = 0;
+  let phaseTimer = 0;
+
+  function tick(ts: number) {
+    raf = 0;
+    const dt = Math.min(ts - (last || ts), 100);
+    last = ts;
+    st.t += dt;
+    behave(dt);
+    if (springing) springs(dt);
+    // Pixel animation runs at a low, steady rate; faster while something is popping or reacting.
+    const busy = st.active !== null || [...st.objects.values()].some((o) => st.t - o.t0 < 900);
+    acc += dt;
+    if (acc >= (busy ? 33 : 83) || dirty) {
+      acc = 0;
+      frame();
+    }
+    if (visible && !document.hidden && !st.still) raf = requestAnimationFrame(tick);
+  }
+  function wake() {
+    if (st.still) return void frame();
+    if (!raf && visible && !document.hidden) {
+      last = 0;
+      raf = requestAnimationFrame(tick);
+    }
+  }
+
+  new IntersectionObserver((entries) => {
+    visible = entries.some((e) => e.isIntersecting);
+    if (visible) wake();
+  }).observe(stage);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) (updatePhase(), wake());
+  });
+  reduce.addEventListener('change', () => {
+    st.still = reduce.matches;
+    root.toggleAttribute('data-still', st.still);
+    dirty = true;
+    wake();
+    frame();
+  });
+  new ResizeObserver(() => {
+    measure();
+    frame();
+    if (st.active) showCard(st.active);
+  }).observe(stage);
+
+  phaseTimer = window.setInterval(updatePhase, 60000);
+  void phaseTimer;
+
+  // Start: everything on the desk as of today, at the real time of day.
+  root.toggleAttribute('data-still', st.still);
+  updatePhase();
+  measure();
+  applyDate(todayMs, false);
+  root.setAttribute('data-live', '');
+  frame();
+  wake();
+  void loadWeather().then(() => {
+    dirty = true;
+    if (st.still) frame();
+  });
+  // A small hello once the room is on screen.
+  if (!st.still) setTimeout(() => visible && !st.active && wave(1600), 900);
+}
