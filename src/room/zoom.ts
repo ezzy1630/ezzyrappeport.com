@@ -1,19 +1,18 @@
 /**
  * The zoom from the room into a project page, and back out again.
  *
- * A fixed overlay redraws the room's lit art buffer through a camera that carries the object from its
- * place in the room to the exact rect of the project page's header sprite (src/room/header.ts). The
- * rest of the room recedes into paper while the object crossfades to its standalone sprite. At the end
- * a real element holds the sprite with the header's `view-transition-name`, and navigation hands off
- * through a cross-document View Transition (or, without one, the next page fades in around the sprite).
+ * A fixed overlay redraws the room's lit art buffer through a camera that pushes in until the room
+ * around the object is exactly the project page's header: a slice of the room at a whole-number scale
+ * (src/room/header.ts). Outside the slice the room recedes into paper; inside it, the live room
+ * crossfades to the header's own pixels (day palette, the other objects gone). At the end a real element
+ * holds the object with the header's `view-transition-name`, and navigation hands off through a
+ * cross-document View Transition (or, without one, the next page fades in around the header).
  *
  * Coming back (bfcache restore, or a load that reveals after the room mounted), the same frames run
  * in reverse. Nothing here ever blocks navigation: every failure path still goes to the link.
  */
-import { headerRect } from './header.ts';
-import { hexOf } from './palette.ts';
+import { headerSlice, landing, TALL_MAX_PX, type Slice } from './header.ts';
 import type { ObjectId, Rect } from './scene.ts';
-import { spriteFor } from './sprites/index.ts';
 
 export interface ZoomView {
   root: HTMLElement;
@@ -27,11 +26,11 @@ export interface ZoomView {
   scale(): number;
   /** The core composition's x offset inside the art buffer, art px. */
   ox(): number;
-  /** Where the header sprite's top-left sits in the room, core art coords. */
+  /** Non-null when the object is in the current layout. (Its coordinates no longer steer the camera.) */
   anchor(id: ObjectId): readonly [number, number] | null;
   /** The object's tight box in the room, core art coords. */
   box(id: ObjectId): Rect | null;
-  /** The object's own pixels in the current layout, as an art-buffer-sized alpha mask. */
+  /** The object's own pixels in the current layout. Unused since the header became a room slice. */
   mask(id: ObjectId): HTMLCanvasElement;
 }
 
@@ -74,12 +73,12 @@ interface Shot {
   wrap: HTMLDivElement;
   bg: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
-  layer: HTMLCanvasElement;
-  layerCtx: CanvasRenderingContext2D;
-  mix: HTMLCanvasElement;
-  mixCtx: CanvasRenderingContext2D;
-  sprite: HTMLCanvasElement;
-  /** The sprite as a real element: what the View Transition carries to the page header. */
+  /** The page header this zoom lands on, and its pixels. */
+  slice: Slice;
+  day: HTMLCanvasElement;
+  /** A low-resolution paper mask, upscaled smoothly to feather the band's edge while the camera moves. */
+  soft: HTMLCanvasElement;
+  /** The object as a real element: what the View Transition carries to the page header. */
   held: HTMLCanvasElement;
   sw: number;
   sh: number;
@@ -87,25 +86,28 @@ interface Shot {
   unnamed: HTMLElement[];
 }
 
-function spriteCanvas(id: ObjectId) {
-  const s = spriteFor(id)!;
+/** Palette indices to a canvas; index 0 is transparent when `alpha`. */
+function indexedCanvas(w: number, h: number, px: Uint8Array, pal: Slice['palette'], alpha: boolean) {
   const c = document.createElement('canvas');
-  c.width = s.w;
-  c.height = s.h;
+  c.width = w;
+  c.height = h;
   const g = c.getContext('2d')!;
-  const img = g.createImageData(s.w, s.h);
-  for (let i = 0; i < s.d.length; i++) {
-    const v = s.d[i];
-    if (!v) continue;
-    const hex = hexOf(v);
-    img.data[i * 4] = parseInt(hex.slice(1, 3), 16);
-    img.data[i * 4 + 1] = parseInt(hex.slice(3, 5), 16);
-    img.data[i * 4 + 2] = parseInt(hex.slice(5, 7), 16);
+  const img = g.createImageData(w, h);
+  for (let i = 0; i < px.length; i++) {
+    const v = px[i];
+    if (alpha && !v) continue;
+    const [r, gg, b] = pal[v];
+    img.data[i * 4] = r;
+    img.data[i * 4 + 1] = gg;
+    img.data[i * 4 + 2] = b;
     img.data[i * 4 + 3] = 255;
   }
   g.putImageData(img, 0, 0);
   return c;
 }
+
+/** The page header's mode follows the room's layout breakpoint, which is a media query. */
+const headerMode = () => (matchMedia(`(max-width: ${TALL_MAX_PX}px)`).matches ? 'tall' : 'wide');
 
 export function createZoom(v: ZoomView) {
   let shot: Shot | null = null;
@@ -116,21 +118,21 @@ export function createZoom(v: ZoomView) {
   const vtName = (slug: string) => `sprite-${slug}`;
 
   function build(id: ObjectId, slug: string): Shot {
+    const slice = headerSlice(id, headerMode());
     const wrap = document.createElement('div');
     wrap.className = 'room-zoom';
     wrap.setAttribute('aria-hidden', 'true');
     const bg = document.createElement('canvas');
-    const sprite = spriteCanvas(id);
-    const held = spriteCanvas(id);
+    const [, , ow, oh] = slice.obj;
+    const held = indexedCanvas(ow, oh, slice.cut, slice.palette, true);
     held.className = 'room-zoom-held';
     wrap.append(bg, held);
     document.body.append(wrap);
-    const layer = document.createElement('canvas');
-    const mix = document.createElement('canvas');
     const shot: Shot = {
-      id, slug, wrap, bg, ctx: bg.getContext('2d')!, layer, layerCtx: layer.getContext('2d')!,
-      mix, mixCtx: mix.getContext('2d')!,
-      sprite, held, sw: sprite.width, sh: sprite.height, unnamed: [],
+      id, slug, wrap, bg, ctx: bg.getContext('2d')!, slice,
+      day: indexedCanvas(slice.cols, slice.rows, slice.px, slice.palette, false),
+      soft: document.createElement('canvas'),
+      held, sw: ow, sh: oh, unnamed: [],
     };
     // A page can name only one element per transition name: lend this sprite's name to the overlay.
     document.querySelectorAll<HTMLElement>('[data-astro-transition-scope]').forEach((el) => {
@@ -142,7 +144,7 @@ export function createZoom(v: ZoomView) {
     return shot;
   }
 
-  /** Camera for progress p: object goes from its place in the room (0) to the page header (1). */
+  /** Camera for progress p: the object goes from its place in the room (0) to the page header (1). */
   function camera(s: Shot, p: number) {
     const cr = v.canvas.getBoundingClientRect();
     const k0 = v.scale();
@@ -150,16 +152,18 @@ export function createZoom(v: ZoomView) {
     const [vx, vy] = v.visible();
     // Art (0, 0) on screen at rest.
     const o = { x: cr.left - vx * k0, y: cr.top - vy * k0 };
-    const [ax, ay] = v.anchor(s.id)!;
-    const A = [ax + ox, ay] as const;
+    const { slice } = s;
+    // The object's top-left in the room's art buffer: header slices and the room share a layout.
+    const A = [slice.x0 + slice.obj[0] + ox, slice.y0 + slice.obj[1]] as const;
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    const R = headerRect(document.documentElement.clientWidth, rem, s.sw, s.sh);
-    const k1 = R.s;
+    const land = landing(document.documentElement.clientWidth, rem, slice);
+    const R = land.obj;
+    const k1 = slice.k;
     const c0x = o.x + (A[0] + s.sw / 2) * k0, c0y = o.y + (A[1] + s.sh / 2) * k0;
-    const c1x = R.x + (s.sw * k1) / 2, c1y = R.y + (s.sh * k1) / 2;
+    const c1x = R.x + R.w / 2, c1y = R.y + R.h / 2;
     const k = k0 * Math.pow(k1 / k0, p);
     const cx = c0x + (c1x - c0x) * p, cy = c0y + (c1y - c0y) * p;
-    return { k, k0, R, tx: cx - (A[0] + s.sw / 2) * k, ty: cy - (A[1] + s.sh / 2) * k, A, o, ox, cx, cy };
+    return { k, k0, R, land, tx: cx - (A[0] + s.sw / 2) * k, ty: cy - (A[1] + s.sh / 2) * k, A, o, ox, cx, cy };
   }
 
   /**
@@ -170,71 +174,71 @@ export function createZoom(v: ZoomView) {
     const art = v.art();
     if (!art) return;
     const cam = camera(s, p);
+    const { slice } = s;
     const vw = s.wrap.clientWidth, vh = s.wrap.clientHeight;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     if (s.bg.width !== Math.round(vw * dpr) || s.bg.height !== Math.round(vh * dpr)) {
       s.bg.width = Math.round(vw * dpr);
       s.bg.height = Math.round(vh * dpr);
     }
-    for (const c of [s.layer, s.mix])
-      if (c.width !== art.width || c.height !== art.height) {
-        c.width = art.width;
-        c.height = art.height;
-      }
     const g = s.ctx;
-    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.imageSmoothingEnabled = false;
-    g.clearRect(0, 0, s.bg.width, s.bg.height);
+    g.clearRect(0, 0, vw, vh);
     // The page under the room fades out first, so the room is all there is.
     const cover = smooth(0, 0.45, q);
     if (cover > 0) {
       g.globalAlpha = cover;
       g.fillStyle = PAPER;
-      g.fillRect(0, 0, s.bg.width, s.bg.height);
+      g.fillRect(0, 0, vw, vh);
     }
-    const x = cam.tx * dpr, y = cam.ty * dpr, w = art.width * cam.k * dpr, h = art.height * cam.k * dpr;
+    const x = cam.tx, y = cam.ty, k = cam.k;
     // The room past the canvas's edges comes in as the camera pushes; at rest only the canvas shows.
     const grow = smooth(0, 0.3, q);
     if (grow > 0) {
       g.globalAlpha = grow;
-      g.drawImage(art, x, y, w, h);
+      g.drawImage(art, x, y, art.width * k, art.height * k);
     }
     g.globalAlpha = 1;
     const [vx, vy, vw0, vh0] = v.visible();
-    g.drawImage(art, vx, vy, vw0, vh0, x + vx * cam.k * dpr, y + vy * cam.k * dpr, vw0 * cam.k * dpr, vh0 * cam.k * dpr);
-    // The room recedes into paper, the edges first.
-    const dim = smooth(0.05, 0.8, q);
-    if (dim > 0) {
-      const r0 = Math.max(s.sw, s.sh) * cam.k * 0.6 * dpr;
-      const r1 = r0 + Math.hypot(vw, vh) * 0.6 * dpr;
-      const grad = g.createRadialGradient(cam.cx * dpr, cam.cy * dpr, r0, cam.cx * dpr, cam.cy * dpr, r1);
-      grad.addColorStop(0, `rgba(245,241,234,${(dim * dim).toFixed(3)})`);
-      grad.addColorStop(1, `rgba(245,241,234,${Math.min(1, dim * 1.7).toFixed(3)})`);
-      g.fillStyle = grad;
-      g.fillRect(0, 0, s.bg.width, s.bg.height);
-    }
-    // The object itself never dims: its own lit pixels ride on top, and turn into the page's sprite
-    // (day colors, the header's exact pixels). One premultiplied crossfade in art space, so pixels the
-    // two share never thin out, and any that differ (Dish Watch's tucked camera) simply dissolve.
-    const become = smooth(0.3, 0.7, q);
-    const l = s.layerCtx, m = s.mixCtx;
-    m.globalCompositeOperation = 'copy';
-    if (become < 1) {
-      l.globalCompositeOperation = 'copy';
-      l.drawImage(art, 0, 0);
-      l.globalCompositeOperation = 'destination-in';
-      l.drawImage(v.mask(s.id), 0, 0);
-      m.globalAlpha = 1 - become;
-      m.drawImage(s.layer, 0, 0);
-      m.globalCompositeOperation = 'lighter';
-    } else m.clearRect(0, 0, s.mix.width, s.mix.height);
+    g.drawImage(art, vx, vy, vw0, vh0, x + vx * k, y + vy * k, vw0 * k, vh0 * k);
+    // The header band, carried by the camera: at p = 1 it is exactly the band on the page.
+    const { band, ix } = cam.land;
+    const bx = slice.x0 + (band.x - ix) / slice.k + cam.ox, by = slice.y0;
+    const win = { x: x + bx * k, y: y + by * k, w: (band.w / slice.k) * k, h: slice.rows * k };
+    // Inside it, the live room turns into the header's own pixels (day, the other objects gone).
+    const become = smooth(0.3, 0.75, q);
     if (become > 0) {
-      m.globalAlpha = become;
-      m.drawImage(s.sprite, cam.A[0], cam.A[1]);
+      g.save();
+      g.beginPath();
+      g.rect(win.x, win.y, win.w, win.h);
+      g.clip();
+      g.globalAlpha = become;
+      g.drawImage(s.day, x + (slice.x0 + cam.ox) * k, y + slice.y0 * k, slice.cols * k, slice.rows * k);
+      g.restore();
     }
-    m.globalAlpha = 1;
-    m.globalCompositeOperation = 'source-over';
-    g.drawImage(s.mix, x, y, w, h);
+    // Outside it, the room recedes into paper: a soft edge while the camera moves, crisp as it lands.
+    const dim = smooth(0.05, 0.8, q);
+    const feather = Math.round(28 * (1 - smooth(0.45, 0.9, q)));
+    if (dim > 0 && feather >= 2) {
+      const m = s.soft, mw = Math.ceil(vw / feather) + 1, mh = Math.ceil(vh / feather) + 1;
+      if (m.width !== mw || m.height !== mh) (m.width = mw), (m.height = mh);
+      const mg = m.getContext('2d')!;
+      mg.fillStyle = PAPER;
+      mg.fillRect(0, 0, mw, mh);
+      mg.clearRect(win.x / feather, win.y / feather, win.w / feather, win.h / feather);
+      g.globalAlpha = dim;
+      g.imageSmoothingEnabled = true;
+      g.drawImage(m, 0, 0, mw * feather, mh * feather);
+      g.imageSmoothingEnabled = false;
+    } else if (dim > 0) {
+      g.globalAlpha = dim;
+      g.fillStyle = PAPER;
+      g.beginPath();
+      g.rect(0, 0, vw, vh);
+      g.rect(win.x, win.y, win.w, win.h);
+      g.fill('evenodd');
+    }
     g.globalAlpha = 1;
     // Tags and focus rings live in the DOM over the room: carry them with the camera and fade them.
     const f = cam.k / cam.k0;
@@ -242,7 +246,7 @@ export function createZoom(v: ZoomView) {
     v.core.style.transformOrigin = '0 0';
     v.core.style.transform = `translate(${cam.tx + cam.ox * cam.k - ctx0}px, ${cam.ty - cty0}px) scale(${f})`;
     v.core.style.opacity = String(1 - smooth(0, 0.3, q));
-    // The held sprite element shows only at rest, exactly where the page header will be.
+    // The held object shows only at rest, exactly where the page header's object will be.
     const at = p >= 1;
     s.held.style.left = cam.R.x + 'px';
     s.held.style.top = cam.R.y + 'px';
@@ -293,7 +297,7 @@ export function createZoom(v: ZoomView) {
   /** Zoom into `id` and go to `href`. Throws only before anything is on screen. */
   function into(id: ObjectId, slug: string, href: string) {
     if (busy) return;
-    if (!v.art() || !v.anchor(id) || !spriteFor(id)) return void location.assign(href);
+    if (!v.art() || !v.anchor(id)) return void location.assign(href);
     teardown();
     busy = true;
     const s = (shot = build(id, slug));
