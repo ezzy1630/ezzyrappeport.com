@@ -10,7 +10,6 @@ status: "1st place at the NVIDIA × ASUS Hackathon at UC Santa Cruz, May 2026."
 credits: ["Justin Lee", "George Gong"]
 stack: ["Python", "FastAPI", "SQLite", "NVIDIA Nemotron", "MCP"]
 facts:
-  - { label: "Result", value: "1st place" }
   - { label: "Fine-tune", value: "Nemotron-3-Nano-4B, LoRA" }
   - { label: "Tests", value: "1,000+" }
 links:
