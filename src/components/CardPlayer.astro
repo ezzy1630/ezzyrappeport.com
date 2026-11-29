@@ -25,5 +25,14 @@ const { title, video, poster, alt } = Astro.props;
   </head>
   <body>
     <video src={video} poster={poster} aria-label={alt} autoplay muted loop playsinline preload="auto" disablepictureinpicture disableremoteplayback></video>
+    <script is:inline>
+      // Reduced motion: show the still and let the viewer press play.
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const v = document.querySelector('video');
+        v.autoplay = false;
+        v.pause();
+        v.controls = true;
+      }
+    </script>
   </body>
 </html>

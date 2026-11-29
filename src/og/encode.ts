@@ -43,8 +43,11 @@ export async function mp4(shot: Shot): Promise<Uint8Array<ArrayBuffer>> {
       ff.on('error', reject);
       ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`[og] ffmpeg exited ${code}: ${err.trim()}`))));
     });
+    done.catch(() => {});
+    // If ffmpeg dies (or never starts), writes fail with EPIPE and 'drain' never comes: `done` carries the error.
+    ff.stdin.on('error', () => {});
     for (let i = 0; i < shot.frames; i++) {
-      if (!ff.stdin.write(shot.frame(i))) await new Promise((r) => ff.stdin.once('drain', r));
+      if (!ff.stdin.write(shot.frame(i))) await Promise.race([new Promise((r) => ff.stdin.once('drain', r)), done]);
     }
     ff.stdin.end();
     await done;

@@ -108,8 +108,10 @@ export function liveCommits(built: PublicCommit[] = []): Promise<PublicCommit[] 
           return toCommit(h, await gh(commitPath(h.repo, h.sha)).catch(() => undefined));
         }),
       );
+      // Without the newest push the list would say an older commit is the latest: keep the build's then.
+      if (!list[0]) return null;
       const out = list.filter((c): c is PublicCommit => c !== undefined);
-      if (!out.length) return null;
+      if (out.length < list.length) return out;
       try {
         localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), list: out }));
       } catch {}

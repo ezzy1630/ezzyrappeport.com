@@ -915,7 +915,9 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   // Keep "2h ago" honest while the page sits open.
   window.setInterval(() => {
     if (!st.commit || !commits.length) return;
-    const c = commits[commitShown ? commitIdx : 0];
+    // The screen keeps an earlier commit after its card closes, so age whichever one it shows.
+    const c = commits[st.commit.latest ? 0 : commitIdx];
+    if (!c) return;
     const age = commitAge(c.date, cfg.location.timeZone);
     if (age.text !== st.commit.age || age.fresh !== st.commit.fresh) {
       st.commit = { ...st.commit, age: age.text, fresh: age.fresh };
@@ -1117,7 +1119,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     measure();
     root.setAttribute('data-live', '');
     frame();
-    if (st.active) showCard(st.active);
+    if (st.active && st.active !== demo) showCard(st.active);
     else if (commitShown) placeCommitCard();
   }).observe(stage);
 

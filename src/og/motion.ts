@@ -14,8 +14,8 @@ export const FPS = 15;
 export const LOOP_MS = 8000;
 export const FRAMES = (LOOP_MS / 1000) * FPS;
 
-/** Characters the Mac counts while typing a commit out (as the room does: the message plus "~/repo"). */
-const typedTotal = (st: SceneState) => (st.commit ? st.commit.message.length + 8 : 60);
+/** Characters the Mac types for a commit: LATEST / COMMIT / the repo (seven characters at most). */
+const typedTotal = (st: SceneState) => (st.commit ? 'LATEST COMMIT '.length + Math.min(7, st.commit.repo.length) : 60);
 
 /** Sets the scene to time `t` (ms) of the loop. */
 export function pose(st: SceneState, t: number) {

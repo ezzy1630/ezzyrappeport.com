@@ -4,6 +4,7 @@ import CopyEmail from './CopyEmail.astro';
 import { site } from '../data/site';
 import { getLiveData } from '../data/live';
 import { pacificDate } from '../lib/text';
+import { GITHUB_USER } from '../lib/commits';
 
 const live = await getLiveData();
 const commit = live.latestCommit;
@@ -29,18 +30,17 @@ const place = site.location.label.split(',')[0];
 
     <div class="commit" data-commits={JSON.stringify(live.recentCommits ?? [])}>
       <p class="commit-head">
-        {commit && <span class="commit-label">Latest public commit</span>}
+        <span class="commit-label" data-commit-label hidden={!commit}>Latest public commit</span>
         <!-- The desk's local time, filled in by the script below (a build-time clock would be wrong). -->
         <span class="clock" data-clock data-place={place} data-tz={site.location.timeZone} hidden>
           <span class="clock-dot" aria-hidden="true"></span><span class="mono" data-clock-text></span>
         </span>
       </p>
-      {commit && (
-        <p class="commit-body">
-          <a class="link-quiet" href={commit.url} data-commit-link><span class="msg" data-commit-msg>{commit.message}</span></a>
-          <span class="commit-meta mono" data-commit-meta>{commit.repo.split('/')[1]}{sha && <> · {sha}</>} · <time datetime={commit.date}>{pacificDate(commit.date)}</time></span>
-        </p>
-      )}
+      <!-- Rendered even when the build got no commit, so the browser's fetch below can still fill it in. -->
+      <p class="commit-body" hidden={!commit}>
+        <a class="link-quiet" href={commit?.url ?? `https://github.com/${GITHUB_USER}`} data-commit-link><span class="msg" data-commit-msg>{commit?.message}</span></a>
+        <span class="commit-meta mono" data-commit-meta>{commit && <>{commit.repo.split('/')[1]}{sha && <> · {sha}</>} · <time datetime={commit.date}>{pacificDate(commit.date)}</time></>}</span>
+      </p>
     </div>
   </div>
 </footer>
@@ -66,6 +66,7 @@ const place = site.location.label.split(',')[0];
       box.querySelector('[data-commit-msg]')!.textContent = c.message;
       const time = Object.assign(document.createElement('time'), { dateTime: c.date, textContent: pacificDate(c.date) });
       box.querySelector('[data-commit-meta]')!.replaceChildren(`${c.repo.split('/')[1]} · ${c.sha.slice(0, 7)} · `, time);
+      box.querySelectorAll<HTMLElement>('[data-commit-label], .commit-body').forEach((el) => (el.hidden = false));
     });
   }
   const clock = document.querySelector<HTMLElement>('[data-clock]');
@@ -130,7 +131,9 @@ const place = site.location.label.split(',')[0];
   .commit-meta { font-size: 0.875rem; }
   /* The desk's clock: a quiet pixel dot, sun-gold by day and moonlit at night, breathing slowly. */
   .clock { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
-  .clock[hidden] { display: none; }
+  .clock[hidden],
+  .commit-label[hidden],
+  .commit-body[hidden] { display: none; }
   .clock .mono { font-size: 0.875rem; }
   .clock-dot {
     width: 6px;

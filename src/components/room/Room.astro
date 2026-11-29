@@ -493,8 +493,8 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
   }
   /* The Mac's commit card: the meta line in mono, and its View link on every screen (it's pinned by a click). */
   .room-card[data-commit] .room-card-meta { font-family: var(--mono); font-size: 13px; }
-  .room-diff-add { color: #2f7a43; }
-  .room-diff-del { color: #a8442f; }
+  :global(.room-diff-add) { color: #2f7a43; }
+  :global(.room-diff-del) { color: #a8442f; }
   /* The commit's project in the room, when it has one. */
   .room-card-about {
     display: inline-flex;
