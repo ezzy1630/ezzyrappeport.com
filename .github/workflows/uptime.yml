@@ -1,0 +1,30 @@
+# Uptime check for www.ezzyrappeport.com and its link-preview cards (see .github/uptime-check.sh).
+# A failed scheduled run makes GitHub email the person who last changed this schedule; a manual run emails
+# whoever started it. GitHub pauses schedules in public repos after 60 days with no commits (it emails first).
+name: Uptime
+
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Site to check
+        default: https://www.ezzyrappeport.com
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - run: bash .github/uptime-check.sh "${{ inputs.base_url || 'https://www.ezzyrappeport.com' }}"
