@@ -56,7 +56,7 @@ export interface Layout {
   cardY: number;
 }
 
-export type EzzyPose = 'type' | 'glance' | 'wave' | 'sip';
+type EzzyPose = 'type' | 'glance' | 'wave' | 'sip';
 
 export interface SceneState {
   t: number;
@@ -647,12 +647,12 @@ const ORDER: ObjectId[] = ['argyph', 'coops', 'izu', 'mathpilot', 'dishwatch', '
 /* ------------------------------------------------------------------ Ezzy */
 
 /** How long a blink keeps his eyes shut, ms. */
-export const BLINK_MS = 120;
+const BLINK_MS = 120;
 /**
  * Whether he's mid-blink at time t: once every 4–6 seconds, at a different point in each 5-second slot,
  * so it never ticks like a metronome. Pure, so every frame and every canvas agrees.
  */
-export function eyesShut(t: number): boolean {
+function eyesShut(t: number): boolean {
   const slot = Math.floor(t / 5000);
   const r = ((Math.imul(slot + 1, 2654435761) >>> 0) % 1000) / 1000;
   const at = slot * 5000 + 2000 + r * 1000;

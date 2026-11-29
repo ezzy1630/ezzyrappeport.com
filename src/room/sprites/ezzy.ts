@@ -1,5 +1,5 @@
 import { grid, recolor, Pix, type Sprite } from '../gfx.ts';
-import { LOOKS, DEFAULT_LOOK, type Head, type Look } from './ezzy-heads.ts';
+import { LOOKS, DEFAULT_LOOK, type Look } from './ezzy-heads.ts';
 
 /*
  * Ezzy, stylized rather than traced: a good-looking indie-game protagonist at his desk. Dark brown hair,
@@ -12,7 +12,7 @@ import { LOOKS, DEFAULT_LOOK, type Head, type Look } from './ezzy-heads.ts';
  * (drawstrings, buttons). Other keys: k outline, f/F skin, D/B jeans, p/P/m sneakers.
  */
 
-export { LOOKS, DEFAULT_LOOK, type Head, type Look };
+export { LOOKS, DEFAULT_LOOK, type Look };
 
 /** Heads are anchored by the bottom of the neck, which sits this many rows below the top of the collar. */
 export const NECK_DROP = 1;
@@ -42,7 +42,7 @@ const LEGS = [
 /** The mug in the sip: white with a red band, the handle toward him under his fingers. */
 const SIP_MUG_ROWS = ['.........kkkk.', '........kpppPk', '.......kfprrPk', '.......kfpppPk', '........kkkkk.'];
 
-export interface Outfit {
+interface Outfit {
   /** Seated body facing right, without the near arm. Row `top` is the top of the collar (the scene's y). */
   body: Sprite;
   top: number;

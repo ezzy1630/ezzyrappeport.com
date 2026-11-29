@@ -19,11 +19,7 @@ const G: Record<string, string> = {
 // The table is written compactly; normalize every glyph to exactly 15 cells.
 for (const k in G) G[k] = (G[k] + '...............').slice(0, 15);
 
-export const GLYPH_W = 4;
-
-export function textWidth(s: string): number {
-  return s.length * GLYPH_W - 1;
-}
+const GLYPH_W = 4;
 
 /** Draws text; unknown characters render as spaces. Returns the x after the last glyph. */
 export function text(p: Pix, s: string, x: number, y: number, c: number, maxX = Infinity): number {

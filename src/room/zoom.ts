@@ -14,7 +14,7 @@
 import { headerSlice, landing, TALL_MAX_PX, type HeaderPhase, type Slice } from './header.ts';
 import type { ObjectId, Rect } from './scene.ts';
 
-export interface ZoomView {
+interface ZoomView {
   root: HTMLElement;
   canvas: HTMLCanvasElement;
   core: HTMLElement;
@@ -32,8 +32,6 @@ export interface ZoomView {
   anchor(id: ObjectId): readonly [number, number] | null;
   /** The object's tight box in the room, core art coords. */
   box(id: ObjectId): Rect | null;
-  /** The object's own pixels in the current layout. Unused since the header became a room slice. */
-  mask(id: ObjectId): HTMLCanvasElement;
 }
 
 /** The page's paper (day cream or the night desk's plum), which the room recedes into. Read once per zoom. */
@@ -42,7 +40,7 @@ const readPaper = () => getComputedStyle(document.documentElement).getPropertyVa
 const IN_MS = 540;
 const OUT_MS = 560;
 /** Hand-off flags shared with the project page's inline script (src/pages/work/[slug].astro). */
-export const ZOOM_KEY = 'room-zoom';
+const ZOOM_KEY = 'room-zoom';
 export const LEFT_KEY = 'room-left';
 
 /** cubic-bezier(x1, y1, x2, y2) as a function of t. */

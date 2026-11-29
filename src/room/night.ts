@@ -15,24 +15,30 @@ const STEP_MS = 150;
 export function mountNight(root: HTMLElement, ids: ObjectId[]) {
   const canvas = root.querySelector<HTMLCanvasElement>('canvas')!;
   const ctx = canvas.getContext('2d');
-  if (!ctx || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!ctx) return;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const st = staticState('night', ids);
   st.away = true;
   st.still = false;
   const tall = matchMedia(TALL);
-  let L = LAYOUTS.wide, pix = new Pix(1, 1), img = ctx.createImageData(1, 1);
+  let L: typeof LAYOUTS.wide | undefined;
+  let pix = new Pix(1, 1), img = ctx.createImageData(1, 1);
   let mask: Uint8Array = new Uint8Array(1);
   const pals = Array.from({ length: LEVELS }, (_, lv) => palette32('night', lv));
 
   function layout() {
-    L = tall.matches ? LAYOUTS.tall : LAYOUTS.wide;
+    const next = tall.matches ? LAYOUTS.tall : LAYOUTS.wide;
+    if (next === L) return next;
+    L = next;
     canvas.width = L.w;
     canvas.height = L.h;
     pix = new Pix(L.w, L.h);
     img = ctx!.createImageData(L.w, L.h);
     mask = lightMask(L, L.w, 'night', st);
+    return L;
   }
   function frame() {
+    const L = layout();
     st.t = performance.now();
     drawScene(pix, L, st);
     const out = new Uint32Array(img.data.buffer);
@@ -40,15 +46,23 @@ export function mountNight(root: HTMLElement, ids: ObjectId[]) {
     ctx!.putImageData(img, 0, 0);
     root.setAttribute('data-live', '');
   }
+  let visible = false;
   let timer = 0;
   function loop() {
     clearTimeout(timer);
-    if (document.hidden) return;
+    if (reduce.matches) {
+      root.removeAttribute('data-live');
+      return;
+    }
+    if (!visible || document.hidden) return;
     frame();
     timer = window.setTimeout(loop, STEP_MS);
   }
-  layout();
-  tall.addEventListener('change', () => (layout(), loop()));
+  new IntersectionObserver((entries) => {
+    visible = entries.some((e) => e.isIntersecting);
+    loop();
+  }).observe(root);
+  reduce.addEventListener('change', loop);
+  tall.addEventListener('change', loop);
   document.addEventListener('visibilitychange', loop);
-  loop();
 }

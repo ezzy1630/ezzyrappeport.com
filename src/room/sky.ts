@@ -28,11 +28,6 @@ export function sunPosition(date: Date, lat: number, lon: number): Sun {
   return { el: el / rad, az: ((az % 360) + 360) % 360 };
 }
 
-/** Solar elevation in degrees. */
-export function sunElevation(date: Date, lat: number, lon: number): number {
-  return sunPosition(date, lat, lon).el;
-}
-
 /** Phase for a sun elevation: night below civil twilight, morning or dusk while the sun is low. */
 export function phaseOf(sun: Sun): Phase {
   if (sun.el < -6) return 'night';
@@ -49,15 +44,10 @@ export const PHASE_SUN: Record<Phase, Sun> = {
 };
 
 /** Pacific wall-clock hour (0–24, fractional) for a date. */
-export function localHour(date: Date, timeZone: string): number {
+function localHour(date: Date, timeZone: string): number {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(date);
   const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
   return get('hour') + get('minute') / 60;
-}
-
-/** Morning and dusk are while the sun is low; night is below civil twilight. */
-export function phaseAt(date: Date, lat: number, lon: number): Phase {
-  return phaseOf(sunPosition(date, lat, lon));
 }
 
 /**
