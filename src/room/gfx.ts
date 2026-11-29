@@ -51,7 +51,22 @@ export class Pix {
     return x >= 0 && y >= 0 && x < this.w && y < this.h ? this.d[y * this.w + x] : 0;
   }
   rect(x: number, y: number, w: number, h: number, c: number) {
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.px(x + i, y + j, c);
+    if (!c || !(w > 0 && h > 0)) return;
+    const right = x + Math.ceil(w);
+    const bottom = y + Math.ceil(h);
+    // Keep px()'s per-coordinate truncation and wrapping for non-grid input.
+    if (x !== (x | 0) || y !== (y | 0) || right > 0x80000000 || bottom > 0x80000000) {
+      for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.px(x + i, y + j, c);
+      return;
+    }
+    const left = Math.max(0, x);
+    const end = Math.min(this.w, right);
+    if (left >= end) return;
+    const endY = Math.min(this.h, bottom);
+    for (let row = Math.max(0, y); row < endY; row++) {
+      const offset = row * this.w;
+      this.d.fill(c, offset + left, offset + end);
+    }
   }
   hline(x: number, y: number, w: number, c: number) {
     this.rect(x, y, w, 1, c);

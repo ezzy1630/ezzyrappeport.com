@@ -8,7 +8,7 @@
  */
 import { Pix } from './gfx.ts';
 import { glowStrength, LEVELS, LIGHT, palette32, SCREEN_TINT, type Glow, type Phase } from './palette.ts';
-import { drawScene, lampLit, lampOn, lightMask, screenRect, staticState, GULL_MS, HOP_MS, LAYOUTS, type Layout, type ObjectId, type SceneState } from './scene.ts';
+import { drawScene, lampLit, lampOn, lightMask, screenRect, GULL_MS, HOP_MS, LAYOUTS, type Layout, type ObjectId, type Rect, type SceneState } from './scene.ts';
 import { pacificToday, PHASE_SUN, phaseOf, sunPosition, weatherFromCode, type Sun, type Weather } from './sky.ts';
 import type { LiveData, PublicCommit, RoomProject } from './contract.ts';
 import { commitAge, liveCommits } from '../lib/commits.ts';
@@ -77,6 +77,9 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const qs = new URLSearchParams(location.search);
 
+  // The list can refresh while the Mac is showing one of its old entries.
+  let commits = cfg.live.recentCommits?.length ? cfg.live.recentCommits : cfg.live.latestCommit ? [cfg.live.latestCommit] : [];
+  let shownCommit: PublicCommit | undefined = commits[0];
   const st: SceneState = {
     t: 0,
     phase: 'day',
@@ -90,19 +93,16 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     outfit: pickOutfit(cfg.overrides ? qs.get('outfit') : null),
     color: pickColor(cfg.overrides ? qs.get('color') : null),
     typing: false,
-    commit: cfg.live.latestCommit ? screenCommit(cfg.live.latestCommit, true) : null,
+    commit: shownCommit ? screenCommit(shownCommit, true) : null,
     typed: 0,
     stars: typeof cfg.live.downrightStars === 'number',
     still: reduce.matches,
   };
 
-  /** The Mac's commit card (see the Mac, below). The build's list, replaced by GitHub's current one on load. */
-  let commits: PublicCommit[] = cfg.live.recentCommits?.length ? cfg.live.recentCommits : cfg.live.latestCommit ? [cfg.live.latestCommit] : [];
   function screenCommit(c: PublicCommit, latest: boolean): NonNullable<SceneState['commit']> {
     const age = commitAge(c.date, cfg.location.timeZone);
     return { repo: c.repo.split('/').pop() ?? '', message: c.message.split('\n')[0], latest, age: age.text, fresh: age.fresh };
   }
-  let commitIdx = 0;
   let commitShown = false;
   let boostUntil = 0;
 
@@ -132,6 +132,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       st.sun = sun;
       root.dataset.phase = phase;
       rebuild();
+      paintStill();
     }
   }
 
@@ -157,7 +158,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       siteTheme()?.set(night);
       updatePhase();
       if (night) flicker();
-      frame();
+      if (!st.still) frame();
     };
     const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
     if (!st.still && doc.startViewTransition) doc.startViewTransition(flip);
@@ -172,7 +173,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     if (w === st.weather) return;
     // The room first paints as plain time of day; live weather arrives later and cross-fades in: a frozen
     // copy of the old frame sits over the canvas and fades away while the new sky draws underneath.
-    const fade = !st.still && img !== null && root.hasAttribute('data-live') && !root.hasAttribute('data-zooming') && !zoom.busy;
+    const fade = onScreen() && !st.still && img !== null && root.hasAttribute('data-live') && !root.hasAttribute('data-zooming') && !zoom.busy;
     let veil: HTMLCanvasElement | null = null;
     if (fade) {
       veil = document.createElement('canvas');
@@ -188,7 +189,8 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     if (fogNote) fogNote.hidden = w !== 'fog' || noteTimer !== 0;
     // The sunbeam only shows on a clear day, so the light has to be worked out again.
     rebuild();
-    frame();
+    if (onScreen() && !st.still) frame();
+    else paintStill();
     if (veil) {
       const v = veil;
       v.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 900, easing: 'ease-in-out' }).finished.then(
@@ -210,7 +212,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       const ctl = new AbortController();
       const timer = setTimeout(() => ctl.abort(), 6000);
       const r = await fetch(
-        `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=weather_code,temperature_2m,is_day&timezone=${encodeURIComponent(timeZone)}`,
+        `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=weather_code&timezone=${encodeURIComponent(timeZone)}`,
         { signal: ctl.signal },
       );
       clearTimeout(timer);
@@ -222,8 +224,6 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       try {
         sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), code }));
       } catch {}
-      dirty = true;
-      if (st.still) frame();
     } catch {
       // No weather: the window shows plain time of day.
     }
@@ -364,6 +364,9 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     ctx!.drawImage(off, MX, 0, W, L.h, 0, 0, W * k, L.h * k);
     dirty = false;
   }
+  function paintStill() {
+    if (dirty && st.still && onScreen()) frame();
+  }
 
   /* ---------------------------------------------------------------- objects over time */
 
@@ -390,7 +393,6 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
           a.tabIndex = want ? 0 : -1;
           a.setAttribute('aria-hidden', want ? 'false' : 'true');
         }
-        if (!want && (st.active === id || selected === id)) deselect();
         if (want && animate) kick(id, 1);
       }
     }
@@ -408,7 +410,8 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     // After dark what's on the desk shapes the light (halos, shadows), so it's worked out again.
     if (lampOn(st)) rebuild();
     dirty = true;
-    if (st.still) frame();
+    if (!onDesk(selected)) selected = null;
+    setActive();
   }
 
   if (range) {
@@ -480,25 +483,33 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   let selected: ObjectId | null = null;
   let hovered: ObjectId | null = null;
   let focused: ObjectId | null = null;
+  let cardProject: ObjectId | null = null;
   let lastPointer = 'mouse';
 
+  function onDesk(id: ObjectId | null): id is ObjectId {
+    return id !== null && st.objects.get(id)?.in === true;
+  }
   function setActive() {
-    const user = selected ?? hovered ?? focused;
-    const next = user ?? demo;
-    if (next !== st.active) {
+    const user = [selected, hovered, focused].find(onDesk) ?? null;
+    const next = user ?? (onDesk(demo) ? demo : null);
+    const changed = next !== st.active;
+    if (changed) {
       st.active = next;
       st.activeT0 = st.t;
-      commitShown = false;
       links.forEach((a, id) => a.toggleAttribute('data-on', id === next));
       if (next === 'etch' || st.phase !== 'day') rebuild();
+      dirty = true;
+    }
+    if (changed || user !== cardProject) {
+      commitShown = false;
+      cardProject = user;
       // The phone preview (below) lights objects up without opening their card.
       showCard(user);
-      dirty = true;
-      if (st.still) frame();
     }
     // A tap focuses the link before it selects it, so the card can already be up for this object:
     // pin it now either way, or its Open button can't be tapped.
-    card.toggleAttribute('data-pinned', selected !== null && selected === st.active);
+    card.toggleAttribute('data-pinned', commitShown || (selected !== null && selected === st.active));
+    paintStill();
   }
 
   function showCard(id: ObjectId | null) {
@@ -520,17 +531,17 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     card.removeAttribute('data-commit');
     clearCommitCard();
     card.hidden = false;
-    card.toggleAttribute('data-pinned', selected === id);
+    placeCard(spot.box);
+  }
+  function placeCard([x, , width]: Rect) {
     // Place it: phones dock it on the floor (CSS); desktop hangs it under the object.
-    const coreLeft = core.offsetLeft;
-    const sw = stage.clientWidth;
     if (L.name === 'tall') {
       card.style.left = '';
       card.style.top = '';
     } else {
       const cw = card.offsetWidth || 340;
-      const cx = coreLeft + (spot.box[0] + spot.box[2] / 2) * scale;
-      card.style.left = Math.max(8, Math.min(sw - cw - 8, cx - cw / 2)) + 'px';
+      const cx = core.offsetLeft + (x + width / 2) * scale;
+      card.style.left = Math.max(8, Math.min(stage.clientWidth - cw - 8, cx - cw / 2)) + 'px';
       card.style.top = L.cardY * scale + 'px';
     }
   }
@@ -562,23 +573,29 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   try {
     demoDone = sessionStorage.getItem('room-demo-done') === '1';
   } catch {}
+  const canDemo = () => onScreen() && !demoDone && !st.still && coarse.matches;
+  function pauseDemo() {
+    clearTimeout(demoTimer);
+    demoTimer = 0;
+    if (demo) ((demo = null), setActive());
+  }
+  function syncDemo() {
+    if (!canDemo()) pauseDemo();
+    else if (!demoTimer) demoTimer = window.setTimeout(demoStep, 2600);
+  }
   function readingOrder(): ObjectId[] {
-    return [...links.entries()]
-      .filter(([id, a]) => !a.hasAttribute('data-gone') && L.spots[id])
-      .sort(([a], [b]) => {
+    return [...links.keys()]
+      .filter((id) => onDesk(id) && L.spots[id])
+      .sort((a, b) => {
         const A = L.spots[a]!.box, B = L.spots[b]!.box;
         const ay = Math.floor((A[1] + A[3]) / 24), by = Math.floor((B[1] + B[3]) / 24);
         return ay - by || A[0] - B[0];
-      })
-      .map(([id]) => id);
+      });
   }
   function demoStep() {
     demoTimer = 0;
-    if (demoDone || st.still || !coarse.matches) {
-      if (demo) ((demo = null), setActive());
-      return;
-    }
-    const idle = visible && !document.hidden && !selected && !commitShown && !zoom.busy;
+    if (!canDemo()) return pauseDemo();
+    const idle = !selected && !commitShown && !zoom.busy;
     if (demo || !idle) {
       if (demo) ((demo = null), setActive());
       demoTimer = window.setTimeout(demoStep, 1000);
@@ -597,15 +614,14 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   function stopDemo() {
     if (demoDone) return;
     demoDone = true;
-    clearTimeout(demoTimer);
+    pauseDemo();
     try {
       sessionStorage.setItem('room-demo-done', '1');
     } catch {}
-    if (demo) ((demo = null), setActive());
   }
   // Any touch in the room (or on the slider) counts: capture runs first, so a tap on a lit object selects it cleanly.
   root.addEventListener('pointerdown', (e) => e.pointerType !== 'mouse' && stopDemo(), { capture: true });
-  if (!demoDone && !st.still) demoTimer = window.setTimeout(demoStep, 2600);
+  coarse.addEventListener('change', syncDemo);
 
   /* ---------------------------------------------------------------- opening a project: the zoom */
 
@@ -623,29 +639,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       return spot ? spriteAnchor(id, spot) : null;
     },
     box: (id) => L.spots[id]?.box ?? null,
-    mask: objectMask,
   });
-
-  /** The object's own pixels in the current layout (it alone, minus the empty room), as an alpha mask. */
-  const masks = new Map<string, HTMLCanvasElement>();
-  function objectMask(id: ObjectId): HTMLCanvasElement {
-    const key = `${L.name}:${AW}:${id}`;
-    const hit = masks.get(key);
-    if (hit) return hit;
-    const bare: Layout = { ...L, furniture: () => {} };
-    const a = new Pix(AW, AH), b = new Pix(AW, AH);
-    drawScene(a, bare, staticState('day', [id]));
-    drawScene(b, bare, staticState('day', []));
-    const c = document.createElement('canvas');
-    c.width = AW;
-    c.height = AH;
-    const g = c.getContext('2d')!;
-    const im = g.createImageData(AW, AH);
-    for (let i = 0; i < a.d.length; i++) if (a.d[i] !== b.d[i]) im.data[i * 4 + 3] = 255;
-    g.putImageData(im, 0, 0);
-    masks.set(key, c);
-    return c;
-  }
 
   const warmed = new Set<string>();
   function prefetch(id: ObjectId) {
@@ -783,14 +777,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     const dir = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
     if (!dir) return;
     e.preventDefault();
-    const order = [...links.entries()]
-      .filter(([id, a]) => !a.hasAttribute('data-gone') && L.spots[id])
-      .sort(([a], [b]) => {
-        const A = L.spots[a]!.box, B = L.spots[b]!.box;
-        const ay = Math.floor((A[1] + A[3]) / 24), by = Math.floor((B[1] + B[3]) / 24);
-        return ay - by || A[0] - B[0];
-      })
-      .map(([, a]) => a);
+    const order = readingOrder().map((id) => links.get(id));
     const i = order.indexOf(cur);
     order[(i + dir + order.length) % order.length]?.focus();
   });
@@ -812,7 +799,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     st.ezzy = 'wave';
     ezzyUntil = st.t + ms;
     dirty = true;
-    if (st.still) frame();
+    paintStill();
   }
   ezzyHit.addEventListener('pointerenter', (e) => {
     if (e.pointerType === 'mouse') (wave(), wake());
@@ -821,27 +808,13 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
 
   // The Mac: tap the screen and it blinks over to the next of the last few public commits, typing it
   // out quickly, with the commit itself on the card (where it can be read and opened).
-  function showCommit(i: number) {
-    const c = commits[i];
-    st.commit = screenCommit(c, i === 0);
+  function showCommit(c: PublicCommit) {
+    shownCommit = c;
     st.typed = 0;
     holdUntil = 0;
     st.screenBlink = st.t;
     boostUntil = st.t + 6000;
-    // Say what this is up front: the newest public commit, or an earlier one. Below the message: repo,
-    // when it was pushed, short hash, diff size and where it sits in the list.
-    cardName.textContent = i === 0 ? 'Latest public commit' : 'Earlier public commit';
     cardLine.textContent = c.message;
-    const bits: (string | Node)[] = [c.repo.split('/').pop() ?? c.repo, st.commit.age, c.sha.slice(0, 7)];
-    if (c.additions !== undefined && c.deletions !== undefined && c.additions + c.deletions > 0) {
-      const diff = document.createElement('span');
-      const add = Object.assign(document.createElement('span'), { className: 'room-diff-add', textContent: `+${c.additions.toLocaleString('en-US')}` });
-      const del = Object.assign(document.createElement('span'), { className: 'room-diff-del', textContent: `−${c.deletions.toLocaleString('en-US')}` });
-      diff.append(add, ' ', del);
-      bits.push(diff);
-    }
-    if (commits.length > 1) bits.push(`${i + 1} of ${commits.length}`);
-    cardMeta.replaceChildren(...bits.flatMap((b, k) => (k ? [' · ', b] : [b])));
     cardMeta.hidden = false;
     card.setAttribute('data-commit', '');
     cardOpen.href = c.url;
@@ -858,10 +831,35 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     imacHit?.setAttribute('data-on', '');
     card.hidden = false;
     card.setAttribute('data-pinned', '');
-    placeCommitCard();
     commitShown = true;
+    refreshCommitDisplay(true);
+    placeCard(screenRect(L));
+  }
+  function shownCommitIndex() {
+    return commits.findIndex((c) => c.sha === shownCommit?.sha);
+  }
+  function refreshCommitDisplay(force = false) {
+    if (!shownCommit) return;
+    const i = shownCommitIndex();
+    const next = screenCommit(shownCommit, i === 0);
+    if (!force && next.age === st.commit?.age && next.fresh === st.commit?.fresh) return;
+    st.commit = next;
+    if (commitShown) showCommitMeta(shownCommit, i, next.age);
     dirty = true;
-    if (st.still) frame();
+    paintStill();
+  }
+  function showCommitMeta(c: PublicCommit, i: number, age: string) {
+    cardName.textContent = i === 0 ? 'Latest public commit' : 'Earlier public commit';
+    const bits: (string | Node)[] = [c.repo.split('/').pop() ?? c.repo, age, c.sha.slice(0, 7)];
+    if (c.additions !== undefined && c.deletions !== undefined && c.additions + c.deletions > 0) {
+      const diff = document.createElement('span');
+      const add = Object.assign(document.createElement('span'), { className: 'room-diff-add', textContent: `+${c.additions.toLocaleString('en-US')}` });
+      const del = Object.assign(document.createElement('span'), { className: 'room-diff-del', textContent: `−${c.deletions.toLocaleString('en-US')}` });
+      diff.append(add, ' ', del);
+      bits.push(diff);
+    }
+    if (i >= 0 && commits.length > 1) bits.push(`${i + 1} of ${commits.length}`);
+    cardMeta.replaceChildren(...bits.flatMap((b, k) => (k ? [' · ', b] : [b])));
   }
   function projectOfRepo(repo: string): ObjectId | null {
     const r = repo.toLowerCase();
@@ -870,19 +868,6 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   }
   function markCommitOf(id: ObjectId | null) {
     links.forEach((a, k) => a.toggleAttribute('data-commit-of', k === id));
-  }
-  /** Phones dock the card on the floor (CSS); desktop hangs it under the Mac's screen. */
-  function placeCommitCard() {
-    if (L.name === 'tall') {
-      card.style.left = '';
-      card.style.top = '';
-      return;
-    }
-    const [sx, , sw0] = screenRect(L);
-    const cw = card.offsetWidth || 340;
-    const cx = core.offsetLeft + (sx + sw0 / 2) * scale;
-    card.style.left = Math.max(8, Math.min(stage.clientWidth - cw - 8, cx - cw / 2)) + 'px';
-    card.style.top = L.cardY * scale + 'px';
   }
   function hideCommit() {
     commitShown = false;
@@ -896,42 +881,31 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     imacHit?.removeAttribute('data-on');
   }
 
-  // "Latest" means now, not the last deploy: ask GitHub once the room is up. If the newest commit
-  // changed, the Mac retypes it (unless its card is open; the next tap picks up the new list).
+  // Follow the new head if the Mac was showing the old head with its card closed. Otherwise keep
+  // the shown SHA, even if it fell out of the list. The next tap can start at the new head then.
   liveCommits(commits).then((list) => {
     if (!list?.length) return;
-    const changed = list[0].sha !== commits[0]?.sha;
+    const followHead = !shownCommit || (!commitShown && shownCommitIndex() === 0);
     commits = list;
-    if (commitShown) commitIdx = Math.min(commitIdx, commits.length - 1);
-    else if (changed || !st.commit) {
-      commitIdx = 0;
-      st.commit = screenCommit(commits[0], true);
-      st.typed = 0;
-      holdUntil = 0;
-    } else st.commit = screenCommit(commits[0], true);
-    dirty = true;
-    if (st.still) frame();
-  });
-  // Keep "2h ago" honest while the page sits open.
-  window.setInterval(() => {
-    if (!st.commit || !commits.length) return;
-    // The screen keeps an earlier commit after its card closes, so age whichever one it shows.
-    const c = commits[st.commit.latest ? 0 : commitIdx];
-    if (!c) return;
-    const age = commitAge(c.date, cfg.location.timeZone);
-    if (age.text !== st.commit.age || age.fresh !== st.commit.fresh) {
-      st.commit = { ...st.commit, age: age.text, fresh: age.fresh };
-      dirty = true;
-      if (st.still) frame();
+    if (followHead) {
+      if (shownCommit?.sha !== list[0].sha) {
+        st.typed = 0;
+        holdUntil = 0;
+      }
+      shownCommit = list[0];
+    } else {
+      const i = shownCommitIndex();
+      if (i >= 0) shownCommit = list[i];
     }
-  }, 60000);
+    refreshCommitDisplay(true);
+  });
   imacHit?.addEventListener('click', () => {
     if (!commits.length) return;
     const again = commitShown;
     selected = hovered = null;
     setActive();
-    if (again) commitIdx = (commitIdx + 1) % commits.length;
-    showCommit(commitIdx);
+    const i = shownCommitIndex();
+    showCommit(commits[i < 0 ? 0 : (i + Number(again)) % commits.length]);
     wake();
   });
 
@@ -1063,11 +1037,12 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   /* ---------------------------------------------------------------- loop and lifecycle */
 
   let dirty = true;
-  let visible = true;
+  let visible = false;
+  const onScreen = () => visible && !document.hidden;
   let raf = 0;
   let last = 0;
   let acc = 0;
-  let phaseTimer = 0;
+  let ageTimer = 0;
 
   function tick(ts: number) {
     raf = 0;
@@ -1089,29 +1064,51 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       acc = 0;
       frame();
     }
-    if (visible && !document.hidden && !st.still) raf = requestAnimationFrame(tick);
+    if (onScreen() && !st.still) raf = requestAnimationFrame(tick);
   }
   function wake() {
-    if (st.still) return void frame();
-    if (!raf && visible && !document.hidden) {
+    if (!onScreen()) return;
+    if (st.still) return paintStill();
+    if (!raf) {
       last = 0;
       raf = requestAnimationFrame(tick);
     }
   }
+  function syncActivity() {
+    if (!onScreen() || st.still) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      flickers.forEach(clearTimeout);
+      flickers = [];
+      if (st.lampOff) {
+        st.lampOff = false;
+        rebuild();
+      }
+    }
+    if (!onScreen()) {
+      clearInterval(ageTimer);
+      ageTimer = 0;
+    } else if (!ageTimer) {
+      refreshCommitDisplay();
+      ageTimer = window.setInterval(() => refreshCommitDisplay(), 60000);
+    }
+    syncDemo();
+    wake();
+  }
 
   new IntersectionObserver((entries) => {
     visible = entries.some((e) => e.isIntersecting);
-    if (visible) wake();
+    syncActivity();
   }).observe(stage);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) (updatePhase(), wake());
+    if (!document.hidden) updatePhase();
+    syncActivity();
   });
   reduce.addEventListener('change', () => {
     st.still = reduce.matches;
     root.toggleAttribute('data-still', st.still);
     dirty = true;
-    wake();
-    frame();
+    syncActivity();
   });
   // Its first report (after the browser's own first layout) does the first measure too, so starting the
   // room never forces a layout of its own.
@@ -1119,12 +1116,17 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     measure();
     root.setAttribute('data-live', '');
     frame();
-    if (st.active && st.active !== demo) showCard(st.active);
-    else if (commitShown) placeCommitCard();
+    if (commitShown) placeCard(screenRect(L));
+    else {
+      const spot = cardProject ? L.spots[cardProject] : undefined;
+      if (spot) placeCard(spot.box);
+    }
   }).observe(stage);
 
-  phaseTimer = window.setInterval(updatePhase, 60000);
-  void phaseTimer;
+  // The sky also sets the theme of the rest of the page, even when the room is out of view.
+  window.setInterval(() => {
+    if (!document.hidden) updatePhase();
+  }, 60000);
 
   // Start: everything on the desk as of today, at the real time of day.
   root.toggleAttribute('data-still', st.still);
@@ -1138,5 +1140,5 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   if (document.readyState === 'complete') afterLoad();
   else addEventListener('load', afterLoad, { once: true });
   // A small hello once the room is on screen.
-  if (!st.still) setTimeout(() => visible && !st.active && wave(1600), 900);
+  if (!st.still) setTimeout(() => onScreen() && !st.still && !st.active && wave(1600), 900);
 }

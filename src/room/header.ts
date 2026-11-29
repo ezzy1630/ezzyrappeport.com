@@ -14,9 +14,8 @@ import { KEYS, paletteRGB, pngLevel, type Phase } from './palette.ts';
 import { drawScene, lightMask, LAYOUTS, staticState, type ObjectId, type Rect } from './scene.ts';
 
 /** Phones get the tall room (Room.astro: `max-width: 639px`), and the header follows the same split. */
-export type HeaderMode = 'tall' | 'wide';
+type HeaderMode = 'tall' | 'wide';
 export const TALL_MAX_PX = 639;
-export const modeFor = (vw: number): HeaderMode => (vw <= TALL_MAX_PX ? 'tall' : 'wide');
 
 /** The page around the header, in CSS px and rem. */
 export const PAGE = {
@@ -155,7 +154,7 @@ export function headerSlice(id: ObjectId, mode: HeaderMode, phase: HeaderPhase =
 }
 
 /** The band's rect on the page at scroll 0, CSS px, for a viewport `vw` wide (clientWidth). */
-export function bandRect(vw: number, rem: number, s: Pick<Slice, 'mode' | 'rows' | 'k'>) {
+function bandRect(vw: number, rem: number, s: Pick<Slice, 'mode' | 'rows' | 'k'>) {
   const y = PAGE.topRem * rem + PAGE.linkPx + PAGE.gapRem * rem;
   const h = s.rows * s.k;
   if (s.mode === 'tall') return { x: 0, y, w: vw, h };

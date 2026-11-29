@@ -7,7 +7,7 @@
 // shade, deep; e glasses, l lens glint; w jaw outline; z blush; a mouth.
 import { grid, type Sprite } from '../gfx.ts';
 
-export interface Head {
+interface Head {
   /** Three-quarter view facing right (typing). 14 wide; the neck is x 6–9. */
   side: Sprite;
   /** Turned to the viewer, calm. 13 wide; the neck is x 4–8. */
