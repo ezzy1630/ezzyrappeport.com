@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import opentype, { type Font } from 'opentype.js';
 import sharp from 'sharp';
 import { Pix } from '../room/gfx.ts';
-import { paletteRGB } from '../room/palette.ts';
+import { LEVELS, paletteRGB } from '../room/palette.ts';
 import { drawScene, lightMask, LAYOUTS, staticState, type ObjectId } from '../room/scene.ts';
 
 export const CARD = { w: 1200, h: 630 } as const;
@@ -97,7 +97,7 @@ function roomPixels(cols: number, rows: number, ids: readonly ObjectId[], active
   drawScene(ext, { ...L, furniture: () => {} }, empty);
   const extMask = lightMask(L, cols, 'day', empty);
   const pal: [number, number, number][][] = [];
-  for (let lv = 0; lv < 5; lv++) pal.push(paletteRGB('day', lv));
+  for (let lv = 0; lv < LEVELS; lv++) pal.push(paletteRGB('day', lv));
   return {
     cols,
     rows: L.h,

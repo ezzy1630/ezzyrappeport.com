@@ -1,6 +1,6 @@
 // Build-time only: the static room as a PNG data URI, for the no-JS fallback and first paint.
 import { Pix } from './gfx.ts';
-import { KEYS, paletteRGB, type Phase } from './palette.ts';
+import { KEYS, paletteRGB, pngLevel, type Phase } from './palette.ts';
 import { encodeIndexedPNG } from './png.ts';
 import { drawScene, lightMask, LAYOUTS, staticState, type ObjectId } from './scene.ts';
 import { OBJECT_IDS } from './sprites/index.ts';
@@ -28,7 +28,7 @@ export function posterDataURI(
   const pal: [number, number, number][] = [];
   for (let lv = 0; lv < 5; lv++) pal.push(...paletteRGB(phase, lv));
   const px = new Uint8Array(p.d.length);
-  for (let i = 0; i < px.length; i++) px[i] = m[i] * n + p.d[i];
+  for (let i = 0; i < px.length; i++) px[i] = pngLevel(m[i]) * n + p.d[i];
   const png = encodeIndexedPNG(L.w, L.h, px, pal);
   let bin = '';
   for (const b of png) bin += String.fromCharCode(b);

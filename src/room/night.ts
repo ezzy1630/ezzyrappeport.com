@@ -5,7 +5,7 @@
  * at a few frames a second; with reduced motion it stays the poster.
  */
 import { Pix } from './gfx.ts';
-import { palette32 } from './palette.ts';
+import { LEVELS, palette32 } from './palette.ts';
 import { drawScene, lightMask, LAYOUTS, staticState, type ObjectId } from './scene.ts';
 
 /** Same breakpoint as the 404's CSS, where the picture switches to the tall layout. */
@@ -22,7 +22,7 @@ export function mountNight(root: HTMLElement, ids: ObjectId[]) {
   const tall = matchMedia(TALL);
   let L = LAYOUTS.wide, pix = new Pix(1, 1), img = ctx.createImageData(1, 1);
   let mask: Uint8Array = new Uint8Array(1);
-  const pals = [0, 1, 2, 3, 4].map((lv) => palette32('night', lv));
+  const pals = Array.from({ length: LEVELS }, (_, lv) => palette32('night', lv));
 
   function layout() {
     L = tall.matches ? LAYOUTS.tall : LAYOUTS.wide;

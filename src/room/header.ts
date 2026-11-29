@@ -10,7 +10,7 @@
  * tokens.css).
  */
 import { Pix } from './gfx.ts';
-import { KEYS, paletteRGB, type Phase } from './palette.ts';
+import { KEYS, paletteRGB, pngLevel, type Phase } from './palette.ts';
 import { drawScene, lightMask, LAYOUTS, staticState, type ObjectId, type Rect } from './scene.ts';
 
 /** Phones get the tall room (Room.astro: `max-width: 639px`), and the header follows the same split. */
@@ -139,14 +139,14 @@ export function headerSlice(id: ObjectId, mode: HeaderMode, phase: HeaderPhase =
   for (let y = 0; y < rows; y++)
     for (let x = 0; x < cols; x++) {
       const i = (iy + y) * W + ix + x;
-      px[y * cols + x] = mask[i] * n + full.d[i];
+      px[y * cols + x] = pngLevel(mask[i]) * n + full.d[i];
     }
   const ow = bx1 - bx0 + 1, oh = by1 - by0 + 1;
   const cut = new Uint8Array(ow * oh);
   for (let y = 0; y < oh; y++)
     for (let x = 0; x < ow; x++) {
       const i = (by0 + y) * W + bx0 + x;
-      if (lit.d[i] !== bare.d[i]) cut[y * ow + x] = mask[i] * n + lit.d[i];
+      if (lit.d[i] !== bare.d[i]) cut[y * ow + x] = pngLevel(mask[i]) * n + lit.d[i];
     }
   return {
     mode, k, cols, rows, x0: ix - ox, y0: iy, cx: cols / 2,

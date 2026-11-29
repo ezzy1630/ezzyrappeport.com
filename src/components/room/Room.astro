@@ -48,7 +48,7 @@ const vars = (p: RoomProject) => {
 
 const overrides = import.meta.env.DEV || Astro.url.pathname.startsWith('/room-lab');
 const config = {
-  projects: known.map(({ slug, name, sprite, since, href, oneLiner, tier }) => ({ slug, name, sprite, since, href, oneLiner, tier })),
+  projects: known.map(({ slug, name, sprite, since, href, oneLiner, tier, repo }) => ({ slug, name, sprite, since, href, oneLiner, tier, repo })),
   live,
   location: { lat: site.location.lat, lon: site.location.lon, timeZone: site.location.timeZone },
   overrides,
@@ -57,7 +57,11 @@ const commit = live.latestCommit;
 const rectVars = (w: readonly number[], t: readonly number[]) =>
   `--wx:${w[0]};--wy:${w[1]};--ww:${w[2]};--wh:${w[3]};--tx:${t[0]};--ty:${t[1]};--tw:${t[2]};--th:${t[3]}`;
 const switchVars = rectVars([...wide.lightSwitch, SWITCH.w, SWITCH.h], [...tall.lightSwitch, SWITCH.w, SWITCH.h]);
-const screenVars = rectVars(screenRect(wide), screenRect(tall));
+// The Mac's tag hangs from the middle of the monitor's chin, over the stand.
+const tagVars = (r: readonly number[], drop: number, p: 'w' | 't') => `--${p}px:${r[0] + r[2] / 2};--${p}py:${r[1] + r[3] + 2};--${p}d:${drop}`;
+const screenVars = [rectVars(screenRect(wide), screenRect(tall)), tagVars(screenRect(wide), 5, 'w'), tagVars(screenRect(tall), 5, 't')].join(';');
+// The pendant's shade and bulb (scene.ts draws its 17-wide shade 8px left of the cord); the tall room hides it.
+const pendantVars = rectVars([wide.lamp[0] - 6, 14, 13, 14], [0, 0, 0, 0]);
 const names = known.filter((p) => p.tier !== 'also').map((p) => p.name);
 const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room with a window onto the Santa Cruz coast. Around him: ${names.join(', ')}.`;
 ---
@@ -105,9 +109,14 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
       >
       </div>
       <!-- The Mac's screen: tap it and it cycles through the last few public commits. -->
-      <div class="room-ezzy room-imac" data-imac aria-hidden="true" style={screenVars}></div>
+      <div class="room-ezzy room-imac" data-imac aria-hidden="true" style={screenVars}>
+        {commit && <span class="room-tag" style="--swing:1.5deg"><span class="room-tag-label">Latest commit</span></span>}
+      </div>
       <!-- The wall switch: day paper or the night desk, for the whole site. -->
       <button type="button" class="room-ezzy room-switch" data-switch style={switchVars} aria-pressed="false" aria-label="Lamp: night mode"></button>
+      <!-- The pendant lamp over the desk does the same (wide room only; the tall room has no pendant). It
+           duplicates the switch, so it stays out of the tab order and the accessibility tree. -->
+      <button type="button" class="room-ezzy room-switch room-pendant" data-switch style={pendantVars} aria-pressed="false" tabindex="-1" aria-hidden="true"></button>
       <ul class="room-objects">
         {
           ordered.map((p) => (
@@ -136,6 +145,10 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
       <p class="room-fog" data-fog hidden>
         <span class="room-tag"><span class="room-tag-label">Foggy in {site.location.label.split(',')[0]}</span></span>
       </p>
+      <!-- Shown for a moment after a tap on the window glass: the sky in it is real. -->
+      <p class="room-fog" data-window-note hidden>
+        <span class="room-tag"><span class="room-tag-label" data-window-note-text></span></span>
+      </p>
     </div>
     <p class="room-hint" aria-hidden="true">Tap anything in the room</p>
     <div class="room-card" data-card hidden>
@@ -145,6 +158,7 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
       </div>
       <p class="room-card-line" data-card-line></p>
       <p class="room-card-meta" data-card-meta hidden></p>
+      <a class="room-card-about" data-card-about href="#" hidden></a>
     </div>
   </div>
 
@@ -417,7 +431,9 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
     background: rgba(36, 33, 43, 0.55);
     border-radius: 0 0 2px 2px;
   }
-  .room-obj[data-on] .room-tag-label {
+  .room-obj[data-on] .room-tag-label,
+  .room-obj[data-commit-of] .room-tag-label,
+  .room-imac[data-on] .room-tag-label {
     background: #fff4cf;
     border-color: #c9a85a;
   }
@@ -477,6 +493,20 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
   }
   /* The Mac's commit card: the meta line in mono, and its View link on every screen (it's pinned by a click). */
   .room-card[data-commit] .room-card-meta { font-family: var(--mono); font-size: 13px; }
+  .room-diff-add { color: #2f7a43; }
+  .room-diff-del { color: #a8442f; }
+  /* The commit's project in the room, when it has one. */
+  .room-card-about {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin: 2px 0 -10px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ink);
+    text-underline-offset: 3px;
+  }
+  .room-card-about[hidden] { display: none; }
   .room-card[data-commit] .room-card-name { font-family: var(--mono); font-size: 15px; font-weight: 500; }
   @media (hover: none), (max-width: 639px) {
     .room-card-open,
@@ -783,6 +813,9 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
     border-radius: 3px;
   }
   .room-imac { cursor: pointer; }
+  @media (max-width: 639px) {
+    .room[data-live] .room-pendant { display: none; }
+  }
 
   /* The timeline sits on the page, not in the room: at night it takes the night desk's ink. */
   :global(:root[data-theme='night']) .room-time { --ink: #F1E9DC; --muted: #A8A097; --rule: #4C4550; --paper: #1D1A21; }

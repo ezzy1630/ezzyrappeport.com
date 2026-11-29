@@ -7,10 +7,11 @@
  * smoothing off. Opening a project zooms from the object into its page: see zoom.ts.
  */
 import { Pix } from './gfx.ts';
-import { palette32, type Phase } from './palette.ts';
-import { drawScene, lampLit, lightMask, screenRect, staticState, GULL_MS, HOP_MS, LAYOUTS, type Layout, type ObjectId, type SceneState } from './scene.ts';
+import { glowStrength, LEVELS, LIGHT, palette32, SCREEN_TINT, type Glow, type Phase } from './palette.ts';
+import { drawScene, lampLit, lampOn, lightMask, screenRect, staticState, GULL_MS, HOP_MS, LAYOUTS, type Layout, type ObjectId, type SceneState } from './scene.ts';
 import { pacificToday, PHASE_SUN, phaseOf, sunPosition, weatherFromCode, type Sun, type Weather } from './sky.ts';
-import type { LiveData, RoomProject } from './contract.ts';
+import type { LiveData, PublicCommit, RoomProject } from './contract.ts';
+import { commitAge, liveCommits } from '../lib/commits.ts';
 import { DEFAULT_LOOK, LOOKS, type Look } from './sprites/ezzy-heads.ts';
 import { COLORS, DEFAULT_COLOR, DEFAULT_OUTFIT, OUTFITS, type ColorName, type OutfitName } from './sprites/ezzy.ts';
 import { spriteAnchor } from './sprites/index.ts';
@@ -48,13 +49,15 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   const cardLine = card.querySelector<HTMLElement>('[data-card-line]')!;
   const cardMeta = card.querySelector<HTMLElement>('[data-card-meta]')!;
   const cardOpen = card.querySelector<HTMLAnchorElement>('[data-card-open]')!;
+  const cardAbout = card.querySelector<HTMLAnchorElement>('[data-card-about]');
   const ezzyHit = root.querySelector<HTMLElement>('[data-ezzy]')!;
   const timeline = root.querySelector<HTMLElement>('[data-timeline]');
   const range = timeline?.querySelector<HTMLInputElement>('input[type=range]') ?? null;
   const when = timeline?.querySelector<HTMLElement>('[data-when]') ?? null;
   const todayBtn = timeline?.querySelector<HTMLButtonElement>('[data-today]') ?? null;
   const pill = timeline?.querySelector<HTMLElement>('[data-pill]') ?? null;
-  const switchBtn = root.querySelector<HTMLButtonElement>('[data-switch]');
+  // The wall switch, and the pendant lamp over the desk (wide room only), both flip night mode.
+  const switchBtns = [...root.querySelectorAll<HTMLButtonElement>('[data-switch]')];
   const imacHit = root.querySelector<HTMLElement>('[data-imac]');
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -87,14 +90,18 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     outfit: pickOutfit(cfg.overrides ? qs.get('outfit') : null),
     color: pickColor(cfg.overrides ? qs.get('color') : null),
     typing: false,
-    commit: cfg.live.latestCommit ? { repo: cfg.live.latestCommit.repo.split('/').pop() ?? '', message: cfg.live.latestCommit.message.split('\n')[0] } : null,
+    commit: cfg.live.latestCommit ? screenCommit(cfg.live.latestCommit, true) : null,
     typed: 0,
     stars: typeof cfg.live.downrightStars === 'number',
     still: reduce.matches,
   };
 
-  /** The Mac's commit card (see the Mac, below). */
-  const commits = cfg.live.recentCommits?.length ? cfg.live.recentCommits : cfg.live.latestCommit ? [cfg.live.latestCommit] : [];
+  /** The Mac's commit card (see the Mac, below). The build's list, replaced by GitHub's current one on load. */
+  let commits: PublicCommit[] = cfg.live.recentCommits?.length ? cfg.live.recentCommits : cfg.live.latestCommit ? [cfg.live.latestCommit] : [];
+  function screenCommit(c: PublicCommit, latest: boolean): NonNullable<SceneState['commit']> {
+    const age = commitAge(c.date, cfg.location.timeZone);
+    return { repo: c.repo.split('/').pop() ?? '', message: c.message.split('\n')[0], latest, age: age.text, fresh: age.fresh };
+  }
   let commitIdx = 0;
   let commitShown = false;
   let boostUntil = 0;
@@ -117,7 +124,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     const phase: Phase = theme?.forced?.mode ?? real;
     // A flipped switch shows its own sky: a stand-in noon or midnight when it disagrees with the real one.
     const sun: Sun = phase === real ? realSun : PHASE_SUN[phase];
-    if (switchBtn) switchBtn.setAttribute('aria-pressed', String(phase === 'night'));
+    for (const b of switchBtns) b.setAttribute('aria-pressed', String(phase === 'night'));
     root.toggleAttribute('data-dark', lampLit(phase, sun));
     const moved = Math.abs(sun.el - st.sun.el) > 0.05 || Math.abs(sun.az - st.sun.az) > 0.05;
     if (phase !== st.phase || moved) {
@@ -129,24 +136,66 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   }
 
   // The light switch: the whole site goes over to the night desk, or back to day paper.
-  switchBtn?.addEventListener('click', () => {
+  // Switched on, the lamp catches with a flicker: out, on, out, then on for good.
+  let flickers: number[] = [];
+  function flicker() {
+    flickers.forEach(clearTimeout);
+    flickers = [];
+    if (st.still || !lampLit(st.phase, st.sun)) return;
+    const set = (off: boolean) => {
+      st.lampOff = off;
+      rebuild();
+      frame();
+    };
+    set(true);
+    const steps: [number, boolean][] = [[70, false], [120, true], [210, false], [250, true], [330, false]];
+    for (const [ms, off] of steps) flickers.push(window.setTimeout(() => set(off), ms));
+  }
+  const flipLight = () => {
     const night = st.phase !== 'night';
     const flip = () => {
       siteTheme()?.set(night);
       updatePhase();
+      if (night) flicker();
       frame();
     };
     const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
     if (!st.still && doc.startViewTransition) doc.startViewTransition(flip);
     else flip();
     wake();
-  });
+  };
+  for (const b of switchBtns) b.addEventListener('click', flipLight);
   const fogNote = root.querySelector<HTMLElement>('[data-fog]');
+  const windowNote = root.querySelector<HTMLElement>('[data-window-note]');
+  let noteTimer = 0;
   function setWeather(w: Weather) {
+    if (w === st.weather) return;
+    // The room first paints as plain time of day; live weather arrives later and cross-fades in: a frozen
+    // copy of the old frame sits over the canvas and fades away while the new sky draws underneath.
+    const fade = !st.still && img !== null && root.hasAttribute('data-live') && !root.hasAttribute('data-zooming') && !zoom.busy;
+    let veil: HTMLCanvasElement | null = null;
+    if (fade) {
+      veil = document.createElement('canvas');
+      veil.className = canvas.className;
+      veil.setAttribute('aria-hidden', 'true');
+      veil.width = canvas.width;
+      veil.height = canvas.height;
+      veil.style.cssText = canvas.style.cssText + ';pointer-events:none';
+      veil.getContext('2d')?.drawImage(canvas, 0, 0);
+      canvas.after(veil);
+    }
     st.weather = w;
-    if (fogNote) fogNote.hidden = w !== 'fog';
+    if (fogNote) fogNote.hidden = w !== 'fog' || noteTimer !== 0;
     // The sunbeam only shows on a clear day, so the light has to be worked out again.
     rebuild();
+    frame();
+    if (veil) {
+      const v = veil;
+      v.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 900, easing: 'ease-in-out' }).finished.then(
+        () => v.remove(),
+        () => v.remove(),
+      );
+    }
   }
   async function loadWeather() {
     const forced = cfg.overrides ? qs.get('w') : null;
@@ -154,7 +203,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     const key = 'room-weather';
     try {
       const cached = JSON.parse(sessionStorage.getItem(key) ?? 'null');
-      if (cached && Date.now() - cached.at < 20 * 60000) return void setWeather(weatherFromCode(cached.code));
+      if (cached && Date.now() - cached.at < 20 * 60000 && typeof cached.code === 'number') return void setWeather(weatherFromCode(cached.code));
     } catch {}
     try {
       const { lat, lon, timeZone } = cfg.location;
@@ -242,7 +291,64 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
 
   function rebuild() {
     mask = lightMask(L, AW, st.phase, st, AH);
-    pals = [0, 1, 2, 3, 4].map((lv) => palette32(st.phase, lv, st.sun));
+    pals = Array.from({ length: LEVELS }, (_, lv) => palette32(st.phase, lv, st.sun, glowNow()));
+    dirty = true;
+  }
+
+  /*
+   * The screen's light, live: while a project's picture is up, its color follows the picture (the average of
+   * its colorful pixels, eased so it drifts rather than jumps), and each keystroke gives it a small pulse.
+   * Only the two glow palettes change, so it costs nothing like a new light mask.
+   */
+  const tint: [number, number, number] = [...SCREEN_TINT];
+  let pulse = 0;
+  let lastTyped = 0;
+  let glowKey = '';
+  function glowNow(): Glow {
+    return { tint: [tint[0], tint[1], tint[2]], strength: glowStrength(st.sun, st.phase), boost: pulse * 0.14 };
+  }
+  function screenColor(): [number, number, number] | null {
+    const [x0, y0, w, h] = screenRect(L);
+    const ox = Math.floor((AW - L.w) / 2);
+    const lit = pals[LIGHT.screen];
+    if (!lit) return null;
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let y = y0; y < y0 + h; y++)
+      for (let x = x0 + ox; x < x0 + ox + w; x++) {
+        const v = pix.d[y * AW + x];
+        if (v <= 1) continue;
+        // Weighted by how colorful each pixel is, so a red box counts for more than the grey round it.
+        const c = lit[v];
+        const R = c & 255, G = (c >> 8) & 255, B = (c >> 16) & 255;
+        const w = Math.max(R, G, B) - Math.min(R, G, B) + 8;
+        r += R * w;
+        g += G * w;
+        b += B * w;
+        n += w;
+      }
+    if (n < 200) return null;
+    const top = Math.max(r, g, b) / n || 1;
+    return [(r / n / top) * 255, (g / n / top) * 255, (b / n / top) * 255];
+  }
+  function liveGlow(dt: number) {
+    if (!lampOn(st)) return;
+    // Code and commits glow the screen's own cyan; a project's picture on the screen pulls the light toward
+    // its color (Dish Watch's red box, MonkeyClaw's gold, Etch's green).
+    const seen = st.active ? screenColor() : null;
+    const want = seen ? seen.map((v, i) => SCREEN_TINT[i] * 0.5 + v * 0.5) : [...SCREEN_TINT];
+    const k = Math.min(1, dt / 400);
+    for (let i = 0; i < 3; i++) tint[i] += (want[i] - tint[i]) * k;
+    if (st.typed !== lastTyped) {
+      if (st.typed > lastTyped) pulse = 1;
+      lastTyped = st.typed;
+    }
+    pulse = Math.max(0, pulse - dt / 160);
+    const g = glowNow();
+    const key = `${g.tint.map((v) => Math.round(v / 4)).join()}:${g.strength.toFixed(2)}:${g.boost.toFixed(2)}`;
+    if (key === glowKey) return;
+    glowKey = key;
+    pals[LIGHT.glow] = palette32(st.phase, LIGHT.glow, st.sun, g);
+    pals[LIGHT.glowHi] = palette32(st.phase, LIGHT.glowHi, st.sun, g);
     dirty = true;
   }
 
@@ -299,6 +405,8 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       range.setAttribute('aria-valuetext', `${atToday ? 'Today' : new Date(ms).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}: ${count} ${count === 1 ? 'project' : 'projects'} on the desk`);
       root.toggleAttribute('data-past', !atToday);
     }
+    // After dark what's on the desk shapes the light (halos, shadows), so it's worked out again.
+    if (lampOn(st)) rebuild();
     dirty = true;
     if (st.still) frame();
   }
@@ -375,14 +483,16 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   let lastPointer = 'mouse';
 
   function setActive() {
-    const next = selected ?? hovered ?? focused;
+    const user = selected ?? hovered ?? focused;
+    const next = user ?? demo;
     if (next !== st.active) {
       st.active = next;
       st.activeT0 = st.t;
       commitShown = false;
       links.forEach((a, id) => a.toggleAttribute('data-on', id === next));
       if (next === 'etch' || st.phase !== 'day') rebuild();
-      showCard(next);
+      // The phone preview (below) lights objects up without opening their card.
+      showCard(user);
       dirty = true;
       if (st.still) frame();
     }
@@ -394,6 +504,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   function showCard(id: ObjectId | null) {
     if (!id) {
       card.hidden = true;
+      clearCommitCard();
       return;
     }
     const p = projects.get(id);
@@ -407,6 +518,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     cardOpen.href = p.href;
     cardOpen.textContent = p.tier === 'also' ? 'See it' : 'Open';
     card.removeAttribute('data-commit');
+    clearCommitCard();
     card.hidden = false;
     card.toggleAttribute('data-pinned', selected === id);
     // Place it: phones dock it on the floor (CSS); desktop hangs it under the object.
@@ -436,6 +548,64 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     selected = null;
     setActive();
   }
+
+  /* ---------------------------------------------------------------- phones: show what a tap does */
+
+  // No hover on a phone, so until the first touch the room demonstrates it: every 2.5 seconds the next
+  // object lights up for a moment (its tag, its glow, its picture on the Mac, Ezzy looking over), with no
+  // card. It pauses offscreen, never runs with reduced motion, and stops for good at the first touch.
+  const coarse = matchMedia('(hover: none)');
+  let demo: ObjectId | null = null;
+  let demoIdx = 0;
+  let demoTimer = 0;
+  let demoDone = false;
+  try {
+    demoDone = sessionStorage.getItem('room-demo-done') === '1';
+  } catch {}
+  function readingOrder(): ObjectId[] {
+    return [...links.entries()]
+      .filter(([id, a]) => !a.hasAttribute('data-gone') && L.spots[id])
+      .sort(([a], [b]) => {
+        const A = L.spots[a]!.box, B = L.spots[b]!.box;
+        const ay = Math.floor((A[1] + A[3]) / 24), by = Math.floor((B[1] + B[3]) / 24);
+        return ay - by || A[0] - B[0];
+      })
+      .map(([id]) => id);
+  }
+  function demoStep() {
+    demoTimer = 0;
+    if (demoDone || st.still || !coarse.matches) {
+      if (demo) ((demo = null), setActive());
+      return;
+    }
+    const idle = visible && !document.hidden && !selected && !commitShown && !zoom.busy;
+    if (demo || !idle) {
+      if (demo) ((demo = null), setActive());
+      demoTimer = window.setTimeout(demoStep, 1000);
+      return;
+    }
+    // Only the tagged projects (Also made objects keep their tags hidden), starting with Dish Watch.
+    const order = readingOrder().filter((id) => projects.get(id)?.tier !== 'also');
+    if (!order.length) return;
+    if (demoIdx === 0 && order.includes('dishwatch')) demoIdx = order.indexOf('dishwatch');
+    demo = order[demoIdx++ % order.length];
+    kick(demo, 1);
+    setActive();
+    wake();
+    demoTimer = window.setTimeout(demoStep, 1500);
+  }
+  function stopDemo() {
+    if (demoDone) return;
+    demoDone = true;
+    clearTimeout(demoTimer);
+    try {
+      sessionStorage.setItem('room-demo-done', '1');
+    } catch {}
+    if (demo) ((demo = null), setActive());
+  }
+  // Any touch in the room (or on the slider) counts: capture runs first, so a tap on a lit object selects it cleanly.
+  root.addEventListener('pointerdown', (e) => e.pointerType !== 'mouse' && stopDemo(), { capture: true });
+  if (!demoDone && !st.still) demoTimer = window.setTimeout(demoStep, 2600);
 
   /* ---------------------------------------------------------------- opening a project: the zoom */
 
@@ -653,25 +823,53 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   // out quickly, with the commit itself on the card (where it can be read and opened).
   function showCommit(i: number) {
     const c = commits[i];
-    st.commit = { repo: c.repo.split('/').pop() ?? '', message: c.message.split('\n')[0] };
+    st.commit = screenCommit(c, i === 0);
     st.typed = 0;
     holdUntil = 0;
     st.screenBlink = st.t;
     boostUntil = st.t + 6000;
-    cardName.textContent = c.repo.split('/').pop() ?? c.repo;
+    // Say what this is up front: the newest public commit, or an earlier one. Below the message: repo,
+    // when it was pushed, short hash, diff size and where it sits in the list.
+    cardName.textContent = i === 0 ? 'Latest public commit' : 'Earlier public commit';
     cardLine.textContent = c.message;
-    const date = new Date(c.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: cfg.location.timeZone });
-    cardMeta.textContent = commits.length > 1 ? `Commit ${i + 1} of ${commits.length} · ${date}` : date;
+    const bits: (string | Node)[] = [c.repo.split('/').pop() ?? c.repo, st.commit.age, c.sha.slice(0, 7)];
+    if (c.additions !== undefined && c.deletions !== undefined && c.additions + c.deletions > 0) {
+      const diff = document.createElement('span');
+      const add = Object.assign(document.createElement('span'), { className: 'room-diff-add', textContent: `+${c.additions.toLocaleString('en-US')}` });
+      const del = Object.assign(document.createElement('span'), { className: 'room-diff-del', textContent: `−${c.deletions.toLocaleString('en-US')}` });
+      diff.append(add, ' ', del);
+      bits.push(diff);
+    }
+    if (commits.length > 1) bits.push(`${i + 1} of ${commits.length}`);
+    cardMeta.replaceChildren(...bits.flatMap((b, k) => (k ? [' · ', b] : [b])));
     cardMeta.hidden = false;
     card.setAttribute('data-commit', '');
     cardOpen.href = c.url;
-    cardOpen.textContent = 'View';
+    cardOpen.textContent = 'On GitHub';
+    // When it's one of the projects in the room, link to its page and nudge the object on the shelf.
+    const id = projectOfRepo(c.repo);
+    const p = id ? projects.get(id) : undefined;
+    if (cardAbout) {
+      cardAbout.hidden = !p;
+      if (p) (cardAbout.href = p.href, (cardAbout.textContent = p.tier === 'also' ? `${p.name} in Also made` : `About ${p.name}`));
+    }
+    markCommitOf(id);
+    if (id) kick(id, 1);
+    imacHit?.setAttribute('data-on', '');
     card.hidden = false;
     card.setAttribute('data-pinned', '');
     placeCommitCard();
     commitShown = true;
     dirty = true;
     if (st.still) frame();
+  }
+  function projectOfRepo(repo: string): ObjectId | null {
+    const r = repo.toLowerCase();
+    for (const [id, p] of projects) if (p.repo?.toLowerCase() === r && !links.get(id)?.hasAttribute('data-gone')) return id;
+    return null;
+  }
+  function markCommitOf(id: ObjectId | null) {
+    links.forEach((a, k) => a.toggleAttribute('data-commit-of', k === id));
   }
   /** Phones dock the card on the floor (CSS); desktop hangs it under the Mac's screen. */
   function placeCommitCard() {
@@ -690,7 +888,41 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     commitShown = false;
     card.hidden = true;
     card.removeAttribute('data-commit');
+    clearCommitCard();
   }
+  function clearCommitCard() {
+    if (cardAbout) cardAbout.hidden = true;
+    markCommitOf(null);
+    imacHit?.removeAttribute('data-on');
+  }
+
+  // "Latest" means now, not the last deploy: ask GitHub once the room is up. If the newest commit
+  // changed, the Mac retypes it (unless its card is open; the next tap picks up the new list).
+  liveCommits(commits).then((list) => {
+    if (!list?.length) return;
+    const changed = list[0].sha !== commits[0]?.sha;
+    commits = list;
+    if (commitShown) commitIdx = Math.min(commitIdx, commits.length - 1);
+    else if (changed || !st.commit) {
+      commitIdx = 0;
+      st.commit = screenCommit(commits[0], true);
+      st.typed = 0;
+      holdUntil = 0;
+    } else st.commit = screenCommit(commits[0], true);
+    dirty = true;
+    if (st.still) frame();
+  });
+  // Keep "2h ago" honest while the page sits open.
+  window.setInterval(() => {
+    if (!st.commit || !commits.length) return;
+    const c = commits[commitShown ? commitIdx : 0];
+    const age = commitAge(c.date, cfg.location.timeZone);
+    if (age.text !== st.commit.age || age.fresh !== st.commit.fresh) {
+      st.commit = { ...st.commit, age: age.text, fresh: age.fresh };
+      dirty = true;
+      if (st.still) frame();
+    }
+  }, 60000);
   imacHit?.addEventListener('click', () => {
     if (!commits.length) return;
     const again = commitShown;
@@ -701,8 +933,23 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     wake();
   });
 
-  // The hidden one: click or tap the window glass and a gull crosses it. No tag, no focus, no hint.
+  // Click or tap the window glass: a gull crosses it, and a note on the glass says the view is live.
   root.querySelector<HTMLElement>('[data-window]')?.addEventListener('click', () => {
+    if (windowNote) {
+      windowNote.querySelector('[data-window-note-text]')!.textContent = st.weather
+        ? 'Santa Cruz · live weather'
+        : siteTheme()?.forced
+          ? 'Santa Cruz coast'
+          : 'Santa Cruz · the real sun';
+      windowNote.hidden = false;
+      if (fogNote) fogNote.hidden = true;
+      clearTimeout(noteTimer);
+      noteTimer = window.setTimeout(() => {
+        noteTimer = 0;
+        windowNote.hidden = true;
+        if (fogNote) fogNote.hidden = st.weather !== 'fog';
+      }, 3200);
+    }
     if (st.still || (st.gull !== undefined && st.t - st.gull < GULL_MS)) return;
     st.gull = st.t;
     wake();
@@ -775,12 +1022,12 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       typedAcc += dt;
       if (typedAcc > (boosting ? 40 : 110)) {
         typedAcc = 0;
-        st.typed++;
         dirty = true;
-        const total = st.commit ? st.commit.message.length + 8 : 60;
-        if (st.commit && st.typed > total) {
-          holdUntil = st.t + 5000;
-          st.typed = 0;
+        const total = st.commit ? 'EARLIER COMMIT '.length + Math.min(7, st.commit.repo.length) + 8 : 60;
+        // Typed out, the commit stays on screen for a long beat, then he types it again.
+        if (st.commit && st.typed >= total) st.typed = 0;
+        else if (++st.typed >= total && st.commit) {
+          holdUntil = st.t + 12000;
           boostUntil = 0;
         }
         if (!st.commit && st.typed > 600) st.typed = 0;
@@ -827,6 +1074,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     st.t += dt;
     behave(dt);
     if (springing) springs(dt);
+    liveGlow(dt);
     // Pixel animation runs at a low, steady rate; faster while something is popping or reacting.
     const busy =
       st.active !== null ||
@@ -863,8 +1111,11 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     wake();
     frame();
   });
+  // Its first report (after the browser's own first layout) does the first measure too, so starting the
+  // room never forces a layout of its own.
   new ResizeObserver(() => {
     measure();
+    root.setAttribute('data-live', '');
     frame();
     if (st.active) showCard(st.active);
     else if (commitShown) placeCommitCard();
@@ -876,15 +1127,14 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   // Start: everything on the desk as of today, at the real time of day.
   root.toggleAttribute('data-still', st.still);
   updatePhase();
-  measure();
   applyDate(todayMs, false);
-  root.setAttribute('data-live', '');
-  frame();
   wake();
-  void loadWeather().then(() => {
-    dirty = true;
-    if (st.still) frame();
-  });
+  // Weather stays off the load path: nothing is fetched until the page has loaded and gone idle.
+  const later = (fn: () => void) =>
+    'requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 2500 }) : setTimeout(fn, 600);
+  const afterLoad = () => later(() => void loadWeather());
+  if (document.readyState === 'complete') afterLoad();
+  else addEventListener('load', afterLoad, { once: true });
   // A small hello once the room is on screen.
   if (!st.still) setTimeout(() => visible && !st.active && wave(1600), 900);
 }

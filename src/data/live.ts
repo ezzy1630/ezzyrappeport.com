@@ -4,15 +4,14 @@
  * and the pages fall back to static content or show nothing.
  * Set GITHUB_TOKEN to avoid the 60-requests-per-hour anonymous limit.
  */
-import type { LiveData } from '../room/contract';
+import type { LiveData, PublicCommit } from '../room/contract';
+import { commitPath, EVENTS_PATH, pushHeads, toCommit } from '../lib/commits';
 
-const USER = 'ezzy1630';
 const DOWNRIGHT_REPO = 'ezzy1630/Downright';
 const TIMEOUT_MS = 6000;
 
 type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
-const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
 
 function token(): string | undefined {
   const fromVite = (import.meta.env as Record<string, string | undefined>).GITHUB_TOKEN;
@@ -45,41 +44,11 @@ async function downrightStars(): Promise<number | undefined> {
   return typeof n === 'number' && Number.isFinite(n) ? n : undefined;
 }
 
-type Commit = NonNullable<LiveData['latestCommit']>;
-const RECENT = 5;
-
-/** The last few public commits, newest first: the head of each recent push. */
-async function recentCommits(): Promise<Commit[]> {
-  const events = await github(`/users/${USER}/events/public?per_page=50`);
-  if (!Array.isArray(events)) return [];
-  const out: Commit[] = [];
-  const seen = new Set<string>();
-  for (const event of events) {
-    if (out.length >= RECENT) break;
-    if (!isObj(event) || event.type !== 'PushEvent' || !isObj(event.repo) || !isObj(event.payload)) continue;
-    const repo = str(event.repo.name);
-    const sha = str(event.payload.head);
-    if (!repo || !sha || seen.has(sha)) continue;
-    seen.add(sha);
-
-    // Push payloads may omit commit details; fetch the head commit when they do.
-    let message: string | undefined;
-    let date = str(event.created_at);
-    const commits = event.payload.commits;
-    const head = Array.isArray(commits) ? commits.find((c) => isObj(c) && c.sha === sha) : undefined;
-    if (isObj(head)) message = str(head.message);
-    if (!message) {
-      const commit = await github(`/repos/${repo}/commits/${sha}`);
-      if (isObj(commit) && isObj(commit.commit)) {
-        message = str(commit.commit.message);
-        if (isObj(commit.commit.author)) date = str(commit.commit.author.date) ?? date;
-      }
-    }
-    const firstLine = message?.split('\n')[0]?.trim();
-    if (!firstLine || !date) continue;
-    out.push({ repo, message: firstLine, date, url: `https://github.com/${repo}/commit/${sha}` });
-  }
-  return out;
+/** The last few public commits, newest first: the head of each recent push, with its diff size. */
+async function recentCommits(): Promise<PublicCommit[]> {
+  const heads = pushHeads(await github(EVENTS_PATH));
+  const out = await Promise.all(heads.map(async (h) => toCommit(h, await github(commitPath(h.repo, h.sha)))));
+  return out.filter((c): c is PublicCommit => c !== undefined);
 }
 
 async function load(): Promise<LiveData> {

@@ -27,7 +27,7 @@ const place = site.location.label.split(',')[0];
       {site.links.map((l) => <li><a class="link-quiet" href={l.href} rel="me">{l.label}</a></li>)}
     </ul>
 
-    <div class="commit">
+    <div class="commit" data-commits={JSON.stringify(live.recentCommits ?? [])}>
       <p class="commit-head">
         {commit && <span class="commit-label">Latest public commit</span>}
         <!-- The desk's local time, filled in by the script below (a build-time clock would be wrong). -->
@@ -37,8 +37,8 @@ const place = site.location.label.split(',')[0];
       </p>
       {commit && (
         <p class="commit-body">
-          <a class="link-quiet" href={commit.url}><span class="msg">{commit.message}</span></a>
-          <span class="commit-meta mono">{commit.repo.split('/')[1]}{sha && <> · {sha}</>} · <time datetime={commit.date}>{pacificDate(commit.date)}</time></span>
+          <a class="link-quiet" href={commit.url} data-commit-link><span class="msg" data-commit-msg>{commit.message}</span></a>
+          <span class="commit-meta mono" data-commit-meta>{commit.repo.split('/')[1]}{sha && <> · {sha}</>} · <time datetime={commit.date}>{pacificDate(commit.date)}</time></span>
         </p>
       )}
     </div>
@@ -47,6 +47,27 @@ const place = site.location.label.split(',')[0];
 
 <script>
   import { siteTheme } from '../lib/theme';
+  import { liveCommits } from '../lib/commits';
+  import { pacificDate } from '../lib/text';
+  import type { PublicCommit } from '../room/contract';
+
+  // The build's latest commit can be days old by now: swap in GitHub's current one (shared with the room).
+  const box = document.querySelector<HTMLElement>('.site-footer [data-commits]');
+  const link = box?.querySelector<HTMLAnchorElement>('[data-commit-link]');
+  if (box && link) {
+    let built: PublicCommit[] = [];
+    try {
+      built = JSON.parse(box.dataset.commits ?? '[]');
+    } catch {}
+    liveCommits(built).then((list) => {
+      const c = list?.[0];
+      if (!c || c.url === link.href) return;
+      link.href = c.url;
+      box.querySelector('[data-commit-msg]')!.textContent = c.message;
+      const time = Object.assign(document.createElement('time'), { dateTime: c.date, textContent: pacificDate(c.date) });
+      box.querySelector('[data-commit-meta]')!.replaceChildren(`${c.repo.split('/')[1]} · ${c.sha.slice(0, 7)} · `, time);
+    });
+  }
   const clock = document.querySelector<HTMLElement>('[data-clock]');
   const text = clock?.querySelector<HTMLElement>('[data-clock-text]');
   if (clock && text) {

@@ -3,7 +3,7 @@
  * The same code renders the build-time poster (no JS) and every animated frame in the browser.
  */
 import { Pix, type Sprite } from './gfx.ts';
-import { C, LIGHT, type Phase } from './palette.ts';
+import { C, LIGHT, glowStrength, type Phase } from './palette.ts';
 import { text, wrap } from './font.ts';
 import { PHASE_SUN, type Sun, type Weather } from './sky.ts';
 import * as E from './sprites/ezzy.ts';
@@ -84,8 +84,9 @@ export interface SceneState {
   color: E.ColorName;
   /** Typing frame toggles while true. */
   typing: boolean;
-  /** Commit text typed so far (characters) on the idle screen. */
-  commit: { repo: string; message: string } | null;
+  /** The public commit on the idle screen (typed out); `latest` when it's the newest one. `age` is
+   *  "2h ago" or "Nov 27"; `fresh` means pushed in the last 24 hours (a green light on the screen). */
+  commit: { repo: string; message: string; latest: boolean; age: string; fresh: boolean } | null;
   typed: number;
   stars: boolean;
   still: boolean;
@@ -97,11 +98,18 @@ export interface SceneState {
   hop?: { id: ObjectId; t0: number };
   /** When the Mac's screen last switched commits: it blanks for a beat, then types the new one. */
   screenBlink?: number;
+  /** The lamp is out for a beat: the flicker as it comes on from the wall switch. */
+  lampOff?: boolean;
 }
 
 /** The lamp is on after sunset, at night, and before sunrise until the sun is properly up. */
 export function lampLit(phase: Phase, sun: Sun): boolean {
   return phase === 'night' || phase === 'dusk' || (phase === 'morning' && sun.el < 2);
+}
+
+/** The lamp is actually burning right now (lit for the hour, and not mid-flicker). */
+export function lampOn(st: SceneState): boolean {
+  return lampLit(st.phase, st.sun) && !st.lampOff;
 }
 
 /** A low sun in the window behind the desk: on a clear evening it puts a warm edge on him. */
@@ -544,7 +552,7 @@ const DRAW: Record<ObjectId, Draw> = {
       p.px(bx + 8, by + 3, C.L);
     }
     p.blit(O.MAGNIFIER, x, y, true);
-    if (s.lamp && lampLit(st.phase, st.sun)) on = 1;
+    if (s.lamp && lampOn(st)) on = 1;
     // Lens: glass by day, a lit ring when on.
     const lx = x + O.MAGNIFIER.w - 16, ly = y + 2;
     for (let j = 0; j < 5; j++) p.hline(lx + 3, ly + 1 + j, 10, on ? C.L : C.b);
@@ -618,15 +626,17 @@ const DRAW: Record<ObjectId, Draw> = {
     p.blit(O.GRAPH, x, y);
     if (!on) return;
     // A new commit runs down the branch and merges; the merge commit lights up, then it goes again.
+    // The branch it has run down so far turns blue; once it's in, the merge commit and main after it go green.
     const path = O.GRAPH_BRANCH;
     const n = st.still ? path.length : Math.floor(since / 70) % (path.length + 9);
+    for (let i = 0; i < Math.min(n, path.length); i++) p.px(x + path[i][0], y + path[i][1], C.B);
     if (n < path.length) {
       const [hx, hy] = path[n];
       p.px(x + hx, y + hy, C.y);
-      if (n > 0) p.px(x + path[n - 1][0], y + path[n - 1][1], C.Y);
     } else {
-      p.rect(x + 13, y + 4, 3, 1, C.y);
-      p.vline(x + 14, y + 3, 3, C.y);
+      p.rect(x + 13, y + 4, 3, 1, C.g);
+      p.vline(x + 14, y + 3, 3, C.g);
+      p.hline(x + 15, y + 4, 1, C.g);
     }
   },
 };
@@ -678,10 +688,17 @@ function drawEzzy(p: Pix, L: Layout, st: SceneState, ox: number) {
   const hs = st.ezzy === 'glance' ? front : side;
   const hx = x - 1 + lean, hy = neck(hs) + lean;
   p.blit(hs, hx, hy);
+  // After dark the Mac lights his screen side (a sunset through the window takes that side over).
+  const screenLit = lampOn(st) && !sunsetRim(st);
   if (sunsetRim(st)) rimLight(p, hs, hx, hy);
+  else if (screenLit) {
+    screenRim(p, hs, hx, hy);
+    if (look !== 'left') glint(p, hs, hx, hy);
+  }
   p.blit(o.body, x, y - o.top);
   if (st.ezzy === 'sip') {
     p.blit(o.sip, x + o.sipAt[0], y + o.sipAt[1]);
+    if (screenLit) screenRim(p, o.sip, x + o.sipAt[0], y + o.sipAt[1]);
     // A wisp of steam over the mug.
     const sx = x + o.sipAt[0] + 10, sy = y + o.sipAt[1] - 2;
     if (!st.still) p.px(sx + (Math.floor(t / 300) % 2), sy, C.p);
@@ -689,6 +706,31 @@ function drawEzzy(p: Pix, L: Layout, st: SceneState, ox: number) {
   }
   const f = st.typing && !st.still ? Math.floor(t / 130) % 2 : 0;
   p.blit(o.type[f], x + o.typeAt[0], y + o.typeAt[1]);
+  if (screenLit) screenRim(p, o.type[f], x + o.typeAt[0], y + o.typeAt[1]);
+}
+
+/** What the screen's rim catches: skin, hair and his top. Glasses, outlines and the mouth stay as they are. */
+const RIM_TAKES = new Set([C.f, C.F, C.s, C.z, C.j, C.J, C.u, C.c, ...'123456789'.split('').map((ch) => C[ch])]);
+/**
+ * The screen's cool rim: on each row, the first pixel inside the outline on the screen side (his right)
+ * goes to the Mac's cyan. Emissive, so it reads as light on him in any grade, and only one pixel wide.
+ */
+function screenRim(p: Pix, s: Sprite, x: number, y: number) {
+  for (let j = 0; j < s.h; j++) {
+    let i = s.w - 1;
+    while (i >= 0 && !s.d[j * s.w + i]) i--;
+    if (i < 0) continue;
+    // Step in past the outline.
+    while (i >= 0 && (s.d[j * s.w + i] === C.k || s.d[j * s.w + i] === C.w)) i--;
+    if (i >= 0 && RIM_TAKES.has(s.d[j * s.w + i])) p.px(x + i, y + j, C.i);
+  }
+}
+
+/** The screen in his glasses: the topmost lens pixel on the screen side catches its light. */
+function glint(p: Pix, s: Sprite, x: number, y: number) {
+  for (let j = 0; j < s.h; j++)
+    for (let i = s.w - 1; i >= 0; i--)
+      if (s.d[j * s.w + i] === C.l) return void p.px(x + i, y + j, C.E);
 }
 
 /**
@@ -796,6 +838,27 @@ const SCREEN_ART: Partial<Record<ObjectId, (p: Pix, x: number, y: number, st: Sc
     const n = st.still ? 0 : Math.floor(since / 200) % 10;
     p.px(x + 10 + n, y + 8, C.k);
   },
+  izu(p, x, y, st, since) {
+    // An agent's change on its own branch: its check runs on the merged code, passes, and it lands on main.
+    const t = st.still ? 3000 : since % 3600;
+    const stage = t < 1400 ? 0 : t < 2300 ? 1 : 2;
+    p.hline(x + 2, y + 5, 28, C.m);
+    p.rect(x + 3, y + 4, 2, 2, C.L);
+    p.rect(x + 13, y + 4, 2, 2, C.L);
+    const down: Pt[] = [[7, 6], [8, 7], [9, 8], [10, 9]];
+    const up: Pt[] = [[20, 9], [21, 8], [22, 7], [23, 6]];
+    for (const [i, j] of down) p.px(x + i, y + j, C.E);
+    p.hline(x + 11, y + 10, 9, C.E);
+    for (const [i, j] of up) p.px(x + i, y + j, stage === 2 ? C.E : (i + j) % 2 ? C.K : k);
+    const ok = stage > 0;
+    if (ok || blink(since, 220)) p.rect(x + 15, y + 9, 2, 2, ok ? C.g : C.y);
+    if (stage === 2) {
+      p.rect(x + 24, y + 4, 2, 2, C.g);
+      p.hline(x + 26, y + 5, 4, C.g);
+    }
+    const label = stage === 0 ? 'CHECK' + '.'.repeat(Math.floor(t / 350) % 3) : stage === 1 ? 'PASS' : 'LANDED';
+    text(p, label, x + 2, y + 13, stage === 0 ? C.y : C.g, x + 31);
+  },
   mathpilot(p, x, y) {
     text(p, '∫'.length ? 'F(X)' : '', x + 3, y + 3, C.L);
     for (let i = 0; i < 24; i++) p.px(x + 4 + i, y + 14 - Math.round(Math.sin(i / 4) * 3), C.E);
@@ -819,19 +882,26 @@ function drawScreen(p: Pix, L: Layout, st: SceneState, ox: number) {
   }
   if (st.screenBlink !== undefined && !st.still && st.t - st.screenBlink < 140) return;
   if (st.commit) {
-    // The latest public commit, typed out as he types.
-    text(p, '~/' + st.commit.repo, x + 2, y + 2, C.E, x + w - 1);
-    const lines = wrap(st.commit.message, 7);
+    // Which commit this is, then the repo, typed out as he types: LATEST / COMMIT / KUTTA. Once it's
+    // typed, the last line trades places with how long ago it was pushed (2H AGO). The screen fits seven
+    // characters a line, so the message itself lives on the card.
+    const repo = st.commit.repo.slice(0, 7);
+    const head = st.commit.latest ? 'LATEST' : 'EARLIER';
+    const done = st.still || st.typed >= head.length + 'COMMIT'.length + repo.length + 3;
+    const third = done && !st.still && Math.floor(st.t / 2600) % 2 === 1 ? st.commit.age.slice(0, 7) : repo;
+    const lines: [string, number][] = [[head, C.y], ['COMMIT', C.L], [third, C.E]];
     let left = st.still ? Infinity : st.typed;
-    let cy = y + 9;
-    for (const line of lines.slice(0, 2)) {
+    let cy = y + 2;
+    for (const [line, col] of lines) {
       const part = line.slice(0, Math.max(0, left));
       left -= line.length + 1;
-      const end = text(p, part, x + 2, cy, C.L, x + w - 1);
-      if (left < 0 && (st.still || blink(st.t, 400))) p.rect(end, cy, 3, 5, C.L);
+      const end = text(p, part, x + 2, cy, col, x + w - 1);
+      if (left < 0 && end + 3 <= x + w && (st.still || blink(st.t, 400))) p.rect(end, cy, 3, 5, C.L);
       if (left < 0) break;
       cy += 6;
     }
+    // Pushed in the last day: a small green light by LATEST.
+    if (st.commit.latest && st.commit.fresh && (st.still || blink(st.t, 900))) p.rect(x + w - 4, y + 3, 2, 2, C.g);
     return;
   }
   // No real commit to show: abstract code, scrolling as he types.
@@ -881,6 +951,7 @@ export function drawScene(p: Pix, L: Layout, st: SceneState) {
   p.d.fill(0);
   room(p, L.floor, L.ezzy[0] + ox + 20, L.h - L.floor);
   L.furniture(p, ox, st);
+  if (st.weather === 'rain') rainOnWall(p, L, st, ox);
   lightSwitch(p, L.lightSwitch[0] + ox, L.lightSwitch[1], st.phase === 'night');
   for (const id of ORDER) {
     const s = L.spots[id];
@@ -914,8 +985,38 @@ export function drawScene(p: Pix, L: Layout, st: SceneState) {
   }
   p.blit(F.IMAC, L.imac[0] + ox, L.imac[1]);
   p.blit(F.KEYBOARD, L.keyboard[0] + ox, L.keyboard[1]);
+  if (lampOn(st)) screenOnDesk(p, L, ox);
   drawEzzy(p, L, st, ox);
   drawScreen(p, L, st, ox);
+}
+
+/**
+ * After dark the screen catches on the desk: a short pale strip on the desk top under the Mac (solid in the
+ * middle, broken toward the ends) and the tops of the keys. Pale blue, so the screen's glow grades it cyan.
+ */
+function screenOnDesk(p: Pix, L: Layout, ox: number) {
+  const ix = L.imac[0] + ox, cx = ix + 18;
+  for (let x = ix - 2; x < ix + 38; x++) {
+    const d = Math.abs(x - cx);
+    if (p.get(x, L.deskY) === C.q && (d < 11 || (d < 19 && x % 2 === 0))) p.px(x, L.deskY, C.b);
+  }
+  const [kx, ky] = L.keyboard;
+  for (let i = 0; i < F.KEYBOARD.w; i++) if (p.get(kx + ox + i, ky + 1) === C.p) p.px(kx + ox + i, ky + 1, C.b);
+}
+
+/** Rain on the glass throws faint streaks down the wall under the window, sliding slowly down. */
+function rainOnWall(p: Pix, L: Layout, st: SceneState, ox: number) {
+  const [wx, wy, ww, wh] = L.window;
+  const top = wy + wh + 4, bottom = L.floor - 5, span = bottom - top;
+  if (span < 6) return;
+  const tt = st.still ? 0 : st.t;
+  for (let i = 0; i < Math.floor(ww / 6); i++) {
+    const x = wx + ox + 3 + i * 6 + (i * 7) % 3;
+    for (const off of [0, 0.55]) {
+      const y = top + Math.floor((tt / 90 + i * 13 + off * span) % span);
+      for (let j = 0; j < 3; j++) if (y + j < bottom && p.get(x, y + j) === C.W) p.px(x, y + j, C.V);
+    }
+  }
 }
 
 /* ------------------------------------------------------------------ light */
@@ -929,7 +1030,7 @@ const WINDOW_FACES = 180;
  * swings from right to left as the sun crosses the sky (a morning sun from the left lights the right).
  * When the sun is low, thin shafts hang in the air between the glass and the floor. Kept faint on purpose.
  */
-function sunbeam(L: Layout, W: number, H: number, m: Uint8Array, ox: number, sun: Sun, weather: Weather | null) {
+function sunbeam(L: Layout, W: number, H: number, m: Uint8Array, ox: number, sun: Sun, weather: Weather | null, moon = false) {
   const rel = ((sun.az - WINDOW_FACES + 540) % 360) - 180;
   // No beam under cloud, rain or fog, or while the sun is down or behind the wall.
   if (sun.el <= 0.5 || Math.abs(rel) > 80 || (weather && weather !== 'clear')) return;
@@ -945,7 +1046,7 @@ function sunbeam(L: Layout, W: number, H: number, m: Uint8Array, ox: number, sun
   const set = (x: number, y: number, lv: number) => {
     if (x < 0 || x >= W || y < 0 || y >= H || inWindow(x, y)) return;
     const i = y * W + x;
-    if (m[i] < lv && m[i] !== LIGHT.screen) m[i] = lv;
+    if (moon ? m[i] === LIGHT.ambient : m[i] < lv && m[i] !== LIGHT.screen) m[i] = moon ? LIGHT.moon : lv;
   };
   // The patch: each floor row gets light from the slice of window at the height that lands there.
   for (let y = L.floor; y < H; y++) {
@@ -956,7 +1057,7 @@ function sunbeam(L: Layout, W: number, H: number, m: Uint8Array, ox: number, sun
     const m0 = Math.round(mid + shift);
     for (let x = x0; x < x1; x++) if (Math.abs(x - m0) > 1) set(x, y, LIGHT.sun);
   }
-  // Shafts, only while the sun is low enough to slant into the room.
+  // Shafts, only while the sun is low enough to slant into the room (the moon's take only the dark).
   if (sun.el > 28) return;
   for (const f of [0.2, 0.36, 0.68, 0.84]) {
     const sx = wx + Math.round(ww * f);
@@ -968,18 +1069,135 @@ function sunbeam(L: Layout, W: number, H: number, m: Uint8Array, ox: number, sun
       const x = Math.round(sx + ((ex - sx) * j) / n), y = sy + j;
       set(x, y, LIGHT.fringe);
       set(x + 1, y, LIGHT.fringe);
+      // The moon's are broader and softer: a haze with a dithered edge.
+      if (moon) (set(x + 2, y, LIGHT.fringe), set(x - 1, y, LIGHT.fringe), (x + y) % 2 && set(x + 3, y, LIGHT.fringe));
     }
   }
 }
 
+/** Where the moon's light comes from: from the right (the moon sits in the window's right pane), low enough to slant in. */
+const MOON_AT: Sun = { el: 26, az: 200 };
+
+/** The room as it stands (no motion), by layout, size, phase and what's on the desk: for halos and shadows. */
+const sceneCache = new Map<string, Pix>();
+function stillScene(L: Layout, W: number, H: number, phase: Phase, st: SceneState | null): Pix {
+  const ids = st ? [...st.objects].filter(([, o]) => o.in).map(([id]) => id).sort() : [];
+  const away = !!st?.away;
+  const key = `${L.name}:${W}:${H}:${phase}:${away}:${ids.join(',')}`;
+  let p = sceneCache.get(key);
+  if (p) return p;
+  if (sceneCache.size > 24) sceneCache.clear();
+  p = new Pix(W, H);
+  const still = staticState(phase, ids);
+  still.away = away;
+  drawScene(p, L, still);
+  sceneCache.set(key, p);
+  return p;
+}
+
+/** One step darker: the lamp's pool to its fringe, the screen's inner ring to its outer, anything faint to dark. */
+const SHADE: Partial<Record<number, number>> = {
+  [LIGHT.glowHi]: LIGHT.glow,
+  [LIGHT.glow]: LIGHT.ambient,
+  [LIGHT.pool]: LIGHT.fringe,
+  [LIGHT.fringe]: LIGHT.ambient,
+  [LIGHT.moon]: LIGHT.ambient,
+};
+
+/**
+ * After dark: small halos round the room's own little lights, the Kutta tunnel lit from behind, and
+ * shadows. Ezzy throws his silhouette on the wall behind him, away from the screen; the things on the
+ * desk throw short shadows on the wall and a contact shadow on the desk top, away from the lamp.
+ */
+function lightsAndShadows(L: Layout, W: number, H: number, m: Uint8Array, ox: number, phase: Phase, st: SceneState | null, him: Uint8Array, inWindow: (x: number, y: number) => boolean) {
+  const sc = stillScene(L, W, H, phase, st).d;
+  const at = (x: number, y: number) => (x >= 0 && x < W && y >= 0 && y < H ? sc[y * W + x] : 0);
+  const [sx, sy, sw, sh] = screenRect(L);
+  const inScreen = (x: number, y: number) => x >= sx + ox - 1 && x <= sx + ox + sw && y >= sy - 1 && y <= sy + sh;
+  const lift = (x: number, y: number, lv: number) => {
+    if (x < 0 || x >= W || y < 0 || y >= H || inWindow(x, y)) return;
+    const i = y * W + x;
+    if (m[i] === LIGHT.ambient || m[i] === LIGHT.moon) m[i] = lv;
+  };
+  // Halos: every lit pixel outside the window and the screen (LEDs, the switch's locator, the corkboard
+  // cursor, the lamp's lens) warms the dark round it: one pixel solid, a second dithered.
+  const LIT = new Set([C.L, C.E, C.X, C.i]);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      if (!LIT.has(sc[y * W + x]) || inWindow(x, y) || inScreen(x, y)) continue;
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) {
+          const r = Math.abs(dx) + Math.abs(dy);
+          if (r <= 1 || (r <= 3 && Math.max(Math.abs(dx), Math.abs(dy)) < 3 && (x + dx + y + dy) % 2 === 0)) lift(x + dx, y + dy, LIGHT.fringe);
+        }
+    }
+  // The wind tunnel's test section is lit from behind: true color behind the glass, and a little of its
+  // light spilling out of the front onto what it stands on.
+  const kut = L.spots.kutta;
+  if (kut && st?.objects.get('kutta')?.in) {
+    const [kx, ky] = [kut.at[0] + ox, kut.at[1]];
+    for (let y = ky + 2; y < ky + 15; y++) for (let x = kx + 9; x < kx + 43; x++) if (x >= 0 && x < W) m[y * W + x] = LIGHT.screen;
+    for (let y = ky + 15; y < ky + 19; y++)
+      for (let x = kx + 9; x < kx + 43; x++) if (y < ky + 17 || (x + y) % 2 === 0) lift(x, y, LIGHT.glow);
+  }
+  // Shadows: only on the wall (and the desk top), only where there's light to take away, once each.
+  const done = new Uint8Array(W * H);
+  const isWall = (v: number) => v === C.W || v === C.V;
+  const shade = (x: number, y: number) => {
+    if (x < 0 || x >= W || y < 0 || y >= H || inWindow(x, y)) return;
+    const i = y * W + x;
+    const to = SHADE[m[i]];
+    if (done[i] || to === undefined || him[i]) return;
+    done[i] = 1;
+    m[i] = to;
+  };
+  // Ezzy, cast to the left (the screen is on his right) and a little down.
+  for (let y = 0; y < H - 2; y++)
+    for (let x = 5; x < W; x++)
+      if (him[y * W + x] && y + 2 < L.floor - 4 && isWall(at(x - 5, y + 2))) shade(x - 5, y + 2);
+  // The desk's things, away from the lamp.
+  const lx = L.lamp[0] + ox;
+  const [ix, iy] = [L.imac[0] + ox, L.imac[1]];
+  const isMac = (x: number, y: number) => x >= ix && x < ix + F.IMAC.w && y >= iy && y < iy + F.IMAC.h;
+  for (let y = Math.max(0, L.deskY - 26); y < L.deskY; y++)
+    for (let x = 0; x < W; x++) {
+      const v = at(x, y);
+      if (!v || isWall(v) || him[y * W + x] || isMac(x, y) || inWindow(x, y)) continue;
+      const dir = x < lx ? -1 : 1;
+      if (isWall(at(x + dir * 2, y + 1))) shade(x + dir * 2, y + 1);
+      if (y === L.deskY - 1)
+        for (const k2 of [1, 2]) if (at(x + dir * k2, L.deskY) === C.q && isWall(at(x + dir * k2, y)) ) shade(x + dir * k2, L.deskY);
+    }
+}
+
 /** Light mask: lamp pool at night and dusk, sunlight from the real sun, true color for screens. */
+/** Where Ezzy is, sitting at the desk (the room drawn with him, against it drawn without), by layout and size. */
+const ezzyCache = new Map<string, Uint8Array>();
+function ezzyPixels(L: Layout, W: number, H: number): Uint8Array {
+  const key = `${L.name}:${W}:${H}`;
+  let out = ezzyCache.get(key);
+  if (out) return out;
+  const a = new Pix(W, H), b = new Pix(W, H);
+  const away = staticState('day', []);
+  away.away = true;
+  drawScene(a, L, staticState('day', []));
+  drawScene(b, L, away);
+  out = new Uint8Array(W * H);
+  for (let i = 0; i < out.length; i++) out[i] = a.d[i] !== b.d[i] ? 1 : 0;
+  ezzyCache.set(key, out);
+  return out;
+}
+
 export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | null, H = L.h): Uint8Array {
   const ox = Math.floor((W - L.w) / 2);
   const m = new Uint8Array(W * H);
   const [wx, wy, ww, wh] = L.window;
   const inWindow = (x: number, y: number) => x >= wx + ox && x < wx + ox + ww && y >= wy && y < wy + wh;
   const sun = st?.sun ?? PHASE_SUN[phase];
-  const lamp = lampLit(phase, sun);
+  const lamp = lampLit(phase, sun) && !st?.lampOff;
+  const weather = st?.weather ?? null;
+  // In fog the air holds the light: every glow spreads wider, breaking into a dither at its edge.
+  const fog = weather === 'fog';
   if (lamp) {
     const [lx0, ly] = L.lamp;
     const lx = lx0 + ox;
@@ -989,41 +1207,65 @@ export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | n
         if (y >= ly) {
           const half = 7 + (y - ly) * 0.85;
           const d = Math.abs(x + 0.5 - lx) - half;
-          lv = d <= 0 ? 2 : d <= 5 ? 1 : 0;
+          lv = d <= 0 ? 2 : d <= 5 ? 1 : fog && d <= 10 && (x + y) % 2 === 0 ? 1 : 0;
         } else {
           const d = Math.hypot((x - lx) / 2.2, (y - ly) / 1.2);
-          lv = d < 5 ? 2 : d < 8 ? 1 : 0;
+          lv = d < 5 ? 2 : d < 8 ? 1 : fog && d < 12 && (x + y) % 2 === 0 ? 1 : 0;
         }
         if (phase !== 'night' && lv === 2) lv = 1;
         if (inWindow(x, y)) lv = 0;
         m[y * W + x] = lv;
       }
   }
-  sunbeam(L, W, H, m, ox, sun, st?.weather ?? null);
-  // The Mac screen lights itself, and a little of the desk in front of it at night.
+  sunbeam(L, W, H, m, ox, sun, weather);
+  // Moonlight: on a clear night the moon (high in the window's right pane) lays a cold patch on the floor.
+  if (phase === 'night' && sun.el < -6) sunbeam(L, W, H, m, ox, MOON_AT, weather, true);
+  // The Mac screen lights itself.
   const sx = L.imac[0] + ox + F.SCREEN.x, sy = L.imac[1] + F.SCREEN.y;
   for (let y = sy; y < sy + F.SCREEN.h; y++) for (let x = sx; x < sx + F.SCREEN.w; x++) m[y * W + x] = LIGHT.screen;
-  if (phase === 'night') {
-    for (let y = sy - 3; y < L.deskY + 6; y++)
-      for (let x = sx - 5; x < sx + F.SCREEN.w + 5; x++) {
-        const i = y * W + x;
-        if (x >= 0 && x < W && y >= 0 && m[i] === 0) m[i] = 1;
-      }
-  }
   if (lamp) {
-    // Screen light on his face, and anything that should never go dark.
-    const [ex, ey] = L.ezzy;
-    for (let y = ey - 22; y < ey + 16; y++)
-      for (let x = ex + ox - 2; x < sx; x++) {
-        const i = y * W + x;
-        if (x >= 0 && x < W && y >= 0 && m[i] === 0) m[i] = 1;
+    // With the room dim, the screen glows: two stepped oval rings of cool light around the glass, wider
+    // toward Ezzy so he sits in them, and broken into a dither at the outer edge. The inner ring shows
+    // through the lamp's warm pool too (near the glass the screen wins); the outer one only takes the dark.
+    // Ezzy sits in front of it, in his own warm, dim light (as he always had): no ring's edge cuts across
+    // his face and the screen doesn't bleach him.
+    const [sw, sh] = [F.SCREEN.w, F.SCREEN.h];
+    // On the 404 he's gone home: no one to keep warm, and no shadow.
+    const him = st?.away ? new Uint8Array(W * H) : ezzyPixels(L, W, H);
+    const set = (x: number, y: number, ring: number) => {
+      const i = y * W + x;
+      if (him[i]) {
+        if (m[i] < LIGHT.fringe || m[i] === LIGHT.moon) m[i] = LIGHT.fringe;
+        return;
       }
+      const lv = ring;
+      if (m[i] === LIGHT.screen || (m[i] >= LIGHT.glow && m[i] !== LIGHT.moon)) {
+        if (m[i] === LIGHT.glow && lv === LIGHT.glowHi) m[i] = lv;
+        return;
+      }
+      if (m[i] === LIGHT.moon || (lv === LIGHT.glowHi ? m[i] <= LIGHT.pool : m[i] < LIGHT.pool)) m[i] = lv;
+    };
+    // Ellipses around the screen's centre (the glass's corners sit at 1.41), wider on Ezzy's side.
+    const ccx = sx + sw / 2, ccy = sy + sh / 2;
+    // Its reach follows how dark it is (and fog spreads it): the glass's corners sit at 1.41.
+    const reach = (0.8 + 0.2 * glowStrength(sun, phase)) * (fog ? 1.3 : 1);
+    const HI = 1 + 0.55 * reach, LO = 1 + 0.95 * reach, EDGE = 1 + (fog ? 1.5 : 1.12) * reach, TOWARD = 1.35, AWAY = 1.05;
+    const rxMax = (sw / 2) * TOWARD * EDGE, ryMax = (sh / 2) * EDGE;
+    for (let y = Math.max(0, Math.floor(ccy - ryMax)); y < Math.min(H, Math.ceil(ccy + ryMax)); y++)
+      for (let x = Math.max(0, Math.floor(ccx - rxMax)); x < Math.min(W, Math.ceil(ccx + rxMax)); x++) {
+        const cx = x + 0.5, cy = y + 0.5;
+        const rx = (sw / 2) * (cx < ccx ? TOWARD : AWAY);
+        const d = Math.hypot((cx - ccx) / rx, (cy - ccy) / (sh / 2));
+        if (d <= HI || (d <= HI + 0.14 && (x + y) % 2 === 0)) set(x, y, LIGHT.glowHi);
+        else if (d <= LO || (d <= EDGE && (x + y) % 2 === 0)) set(x, y, LIGHT.glow);
+      }
+    lightsAndShadows(L, W, H, m, ox, phase, st, him, inWindow);
     // The wall switch catches a little light too: it's the way back to day, so it shouldn't vanish.
     const [wx0, wy0] = L.lightSwitch;
     for (let y = wy0 - 1; y < wy0 + SWITCH.h + 1; y++)
       for (let x = wx0 + ox - 1; x < wx0 + ox + SWITCH.w + 1; x++) {
         const i = y * W + x;
-        if (x >= 0 && x < W && y >= 0 && m[i] < 2) m[i] = 2;
+        if (x >= 0 && x < W && y >= 0 && (m[i] < 2 || m[i] === LIGHT.moon)) m[i] = 2;
       }
     for (const s of Object.values(L.spots)) {
       if (!s?.glow) continue;
@@ -1031,14 +1273,14 @@ export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | n
       for (let y = by - 2; y < by + bh; y++)
         for (let x = bx + ox - 1; x < bx + ox + bw + 1; x++) {
           const i = y * W + x;
-          if (x >= 0 && x < W && y >= 0 && m[i] < 2) m[i] = 2;
+          if (x >= 0 && x < W && y >= 0 && (m[i] < 2 || m[i] === LIGHT.moon)) m[i] = 2;
         }
     }
   }
   if (st?.active === 'etch' && L.spots.etch) {
     const s = L.spots.etch;
     const [bx, by, bw, bh] = s.box;
-    for (let y = by; y < by + bh + 2; y++) for (let x = bx + ox; x < bx + ox + bw; x++) if (m[y * W + x] < 2) m[y * W + x] = 2;
+    for (let y = by; y < by + bh + 2; y++) for (let x = bx + ox; x < bx + ox + bw; x++) if (m[y * W + x] < 2 || m[y * W + x] === LIGHT.moon) m[y * W + x] = 2;
   }
   return m;
 }

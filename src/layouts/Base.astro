@@ -4,6 +4,8 @@ import '@fontsource-variable/hanken-grotesk/wght-italic.css';
 import '@fontsource/ibm-plex-mono/latin-400.css';
 import '@fontsource/ibm-plex-mono/latin-500.css';
 import fontLatin from '@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2?url';
+import monoLatin400 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2?url';
+import monoLatin500 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2?url';
 import '../styles/base.css';
 import SiteFooter from '../components/SiteFooter.astro';
 import { site } from '../data/site';
@@ -107,6 +109,8 @@ const markdownAlt = path === '/' ? '/index.md' : /^\/work\/[^/]+\/$/.test(path) 
     <link rel="sitemap" href="/sitemap-index.xml" />
     {markdownAlt && !noindex && <link rel="alternate" type="text/markdown" href={markdownAlt} />}
     <link rel="preload" href={fontLatin} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={monoLatin400} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={monoLatin500} as="font" type="font/woff2" crossorigin />
 
     <meta property="og:type" content={type} />
     <meta property="og:site_name" content={site.name} />
@@ -144,20 +148,23 @@ const markdownAlt = path === '/' ? '/index.md' : /^\/work\/[^/]+\/$/.test(path) 
   const nav = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
   const restoring = nav === 'reload' || nav === 'back_forward' || location.hash !== '';
   if (!restoring && !matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) {
+    // The first report for each block says where it sits after the browser's own layout (no forced reflow):
+    // whatever is on screen then stays put; the rest is armed and rises in the first time it scrolls into view.
+    const seen = new WeakSet<Element>();
     const io = new IntersectionObserver(
       (entries) =>
         entries.forEach((e) => {
+          const first = !seen.has(e.target);
+          seen.add(e.target);
+          if (first && e.boundingClientRect.top < innerHeight) return io.unobserve(e.target);
+          if (first) return void e.target.classList.add('reveal-armed');
           if (!e.isIntersecting) return;
           e.target.classList.replace('reveal-armed', 'reveal-in');
           io.unobserve(e.target);
         }),
       { rootMargin: '0px 0px -6% 0px' },
     );
-    document.querySelectorAll('[data-reveal]').forEach((el) => {
-      if (el.getBoundingClientRect().top < innerHeight) return;
-      el.classList.add('reveal-armed');
-      io.observe(el);
-    });
+    document.querySelectorAll('[data-reveal]').forEach((el) => io.observe(el));
   }
 </script>
 

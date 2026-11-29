@@ -29,7 +29,14 @@ export function toRoomProject(p: Project): RoomProject {
     since: p.data.since.toISOString().slice(0, 10),
     href: projectHref(p),
     oneLiner: p.data.oneLiner,
+    repo: repoOf(p),
   };
+}
+
+/** "owner/name" from the project's GitHub link, if it has one. */
+function repoOf(p: Project): string | undefined {
+  const gh = p.data.links.find((l) => /^https:\/\/github\.com\/[^/]+\/[^/]+\/?$/.test(l.href));
+  return gh?.href.replace('https://github.com/', '').replace(/\/$/, '');
 }
 
 /** Also-tier projects the room draws as small props. Each must match a prop id in src/room/scene.ts. */
@@ -45,5 +52,6 @@ export function toRoomProp(p: Project): RoomProject | undefined {
     href: '/#also',
     oneLiner: p.data.oneLiner,
     tier: 'also',
+    repo: repoOf(p),
   };
 }
