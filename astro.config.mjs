@@ -1,15 +1,29 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import sitemap from '@astrojs/sitemap';
+import vercel from '@astrojs/vercel';
 
-// Static output; Vercel serves dist/ as-is (no adapter needed).
+// Every page is static. The only server routes are the link-preview cards in src/pages/og/, which draw
+// the room as it is right now (prerender = false); the Vercel adapter turns those into functions.
 export default defineConfig({
   site: 'https://www.ezzyrappeport.com',
   trailingSlash: 'always',
+  adapter: vercel({
+    // The cards' fonts and ffmpeg are read from disk at run time, which file tracing can't see.
+    includeFiles: [
+      './node_modules/@fontsource/hanken-grotesk/files/hanken-grotesk-latin-500-normal.woff',
+      './node_modules/@fontsource/hanken-grotesk/files/hanken-grotesk-latin-600-normal.woff',
+      './node_modules/ffmpeg-static/ffmpeg',
+    ],
+    maxDuration: 30,
+    // Each card is kept like a static file and redrawn in the background every ten minutes. Served that
+    // way, the video answers byte-range requests, which Safari (and so X's player on iPhone) needs.
+    isr: { expiration: 600 },
+  }),
   integrations: [
     sitemap({
-      // Dev-only and error pages stay out of the sitemap.
-      filter: (page) => !/\/(room-lab|404)\/?$/.test(new URL(page).pathname),
+      // Dev-only, error and card-player pages stay out of the sitemap.
+      filter: (page) => !/\/(room-lab|404)\/?$|\/og\//.test(new URL(page).pathname),
     }),
   ],
 });

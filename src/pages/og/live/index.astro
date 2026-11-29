@@ -1,0 +1,6 @@
+---
+import CardPlayer from '../../../components/CardPlayer.astro';
+import { site } from '../../../data/site';
+import { homeImage } from '../../../og/cards';
+---
+<CardPlayer title={site.name} video={homeImage.video} poster={homeImage.path} alt={homeImage.alt} />

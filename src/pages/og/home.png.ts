@@ -1,10 +1,7 @@
 import type { APIRoute } from 'astro';
-import { site } from '../../data/site';
-import { HOME_LINE, presentIds } from '../../og/cards';
-import { homeCard } from '../../og/render';
+import { drawHome } from '../../og/cards';
+import { serveCard } from '../../og/encode';
 
-/** The home page's link-preview card, rendered from the room at build time. */
-export const GET: APIRoute = async () =>
-  new Response(await homeCard({ name: site.name, line: HOME_LINE, ids: await presentIds() }), {
-    headers: { 'Content-Type': 'image/png' },
-  });
+/** The home page's link-preview card: the room as it is right now, drawn on request. */
+export const prerender = false;
+export const GET: APIRoute = ({ request }) => serveCard(request, 'png', drawHome);

@@ -15,7 +15,7 @@ const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
 
 function token(): string | undefined {
-  const fromVite = (import.meta.env as Record<string, string | undefined>).GITHUB_TOKEN;
+  const fromVite = (import.meta.env as Record<string, string | undefined> | undefined)?.GITHUB_TOKEN;
   const fromNode = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
     ?.GITHUB_TOKEN;
   return fromVite || fromNode || undefined;
@@ -49,13 +49,13 @@ type Commit = NonNullable<LiveData['latestCommit']>;
 const RECENT = 5;
 
 /** The last few public commits, newest first: the head of each recent push. */
-async function recentCommits(): Promise<Commit[]> {
+export async function recentCommits(limit = RECENT): Promise<Commit[]> {
   const events = await github(`/users/${USER}/events/public?per_page=50`);
   if (!Array.isArray(events)) return [];
   const out: Commit[] = [];
   const seen = new Set<string>();
   for (const event of events) {
-    if (out.length >= RECENT) break;
+    if (out.length >= limit) break;
     if (!isObj(event) || event.type !== 'PushEvent' || !isObj(event.repo) || !isObj(event.payload)) continue;
     const repo = str(event.repo.name);
     const sha = str(event.payload.head);

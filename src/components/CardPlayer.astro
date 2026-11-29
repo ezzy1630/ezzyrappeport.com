@@ -1,0 +1,29 @@
+---
+/**
+ * The page X's player card frames: the card's video, filling the frame, playing on its own. Nothing else,
+ * so it behaves like the media player X expects. The poster is the same card's still.
+ */
+interface Props {
+  title: string;
+  video: string;
+  poster: string;
+  alt: string;
+}
+const { title, video, poster, alt } = Astro.props;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{title}</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #F5F1EA; overflow: hidden; }
+      video { display: block; width: 100%; height: 100%; object-fit: contain; }
+    </style>
+  </head>
+  <body>
+    <video src={video} poster={poster} aria-label={alt} autoplay muted loop playsinline preload="auto" disablepictureinpicture disableremoteplayback></video>
+  </body>
+</html>

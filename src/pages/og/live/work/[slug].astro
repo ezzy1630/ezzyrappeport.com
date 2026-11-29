@@ -1,0 +1,14 @@
+---
+import type { GetStaticPaths } from 'astro';
+import CardPlayer from '../../../../components/CardPlayer.astro';
+import { site } from '../../../../data/site';
+import { getRoomProjects, type Project } from '../../../../lib/projects';
+import { projectImage } from '../../../../og/cards';
+
+export const getStaticPaths = (async () =>
+  (await getRoomProjects()).map((project) => ({ params: { slug: project.id }, props: { project } }))) satisfies GetStaticPaths;
+
+const { project } = Astro.props as { project: Project };
+const image = projectImage(project);
+---
+<CardPlayer title={`${project.data.name} · ${site.name}`} video={image.video} poster={image.path} alt={image.alt} />
