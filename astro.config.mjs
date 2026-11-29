@@ -18,9 +18,10 @@ export default defineConfig({
       './node_modules/ffmpeg-static/ffmpeg',
     ],
     maxDuration: 30,
-    // Each card is kept like a static file and redrawn in the background every ten minutes. Served that
-    // way, the video answers byte-range requests, which Safari (and so X's player on iPhone) needs.
-    isr: { expiration: 600 },
+    // Each card is kept like a static file and redrawn in the background at most once an hour (each video
+    // redraw costs real CPU on the Hobby plan). Served that way, the video answers byte-range requests,
+    // which Safari (and so X's player on iPhone) needs.
+    isr: { expiration: 3600 },
   }),
   integrations: [
     sitemap({

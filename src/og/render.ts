@@ -113,8 +113,10 @@ function roomPixels(cols: number, rows: number, ids: readonly ObjectId[], c: Con
   const ext = new Pix(cols, L.h);
   drawScene(ext, { ...L, furniture: () => {} }, empty);
   const extMask = lightMask(L, cols, c.phase, empty);
-  const pal: [number, number, number][][] = [];
-  for (let lv = 0; lv < LEVELS; lv++) pal.push(paletteRGB(c.phase, lv, c.sun));
+  // Each light level's palette packed as 0xRRGGBB. `& 255` truncates the graded floats exactly as storing
+  // them into the card's Uint8Array would.
+  const pal: number[][] = [];
+  for (let lv = 0; lv < LEVELS; lv++) pal.push(paletteRGB(c.phase, lv, c.sun).map(([r, g, b]) => ((r & 255) << 16) | ((g & 255) << 8) | (b & 255)));
   return {
     cols,
     rows: L.h,
@@ -124,7 +126,8 @@ function roomPixels(cols: number, rows: number, ids: readonly ObjectId[], c: Con
       pose(st, t);
       drawScene(core, L, st);
     },
-    rgb: (x: number, y: number): [number, number, number] => {
+    /** Art pixel (x, y) as 0xRRGGBB. */
+    rgb: (x: number, y: number): number => {
       const cx = x - ox;
       if (cx >= 0 && cx < base.w) return pal[coreMask[y * base.w + cx]][core.d[y * base.w + cx]];
       return pal[extMask[y * cols + x]][ext.d[y * cols + x]];
@@ -134,24 +137,57 @@ function roomPixels(cols: number, rows: number, ids: readonly ObjectId[], c: Con
 
 type Room = ReturnType<typeof roomPixels>;
 
-/** Copies art pixels [ax, ay, aw, ah] at `scale` into the card's RGB buffer at (dx, dy), clipped to the card. */
-function paint(card: Uint8Array, room: Room, ax: number, ay: number, aw: number, ah: number, scale: number, dx: number, dy: number, dw: number, dh: number) {
-  for (let y = 0; y < dh; y++) {
-    const cy = dy + y;
-    if (cy < 0 || cy >= CARD.h) continue;
-    const sy = ay + Math.floor(y / scale);
-    if (sy < 0 || sy >= room.rows || sy >= ay + ah) continue;
-    for (let x = 0; x < dw; x++) {
-      const cx = dx + x;
-      if (cx < 0 || cx >= CARD.w) continue;
-      const sx = ax + Math.floor(x / scale);
-      if (sx < 0 || sx >= room.cols || sx >= ax + aw) continue;
-      const [r, g, b] = room.rgb(sx, sy);
-      const i = (cy * CARD.w + cx) * 3;
-      card[i] = r;
-      card[i + 1] = g;
-      card[i + 2] = b;
+/**
+ * The offsets i in [0, n) that land on the card (0 <= d + i < limit) and on an art pixel inside both the
+ * slice and the room (a + floor(i / scale) in [max(a, 0), min(a + len, size))). Always one run [lo, hi).
+ */
+function run(d: number, n: number, limit: number, a: number, len: number, size: number, scale: number): [number, number] {
+  const lo = Math.max(0, -d, a < 0 ? -a * scale : 0);
+  const hi = Math.min(n, limit - d, Math.min(size - a, len) * scale);
+  return [lo, Math.max(lo, hi)];
+}
+
+/** Where a slice of the room lands on the card: art pixels [ax, ay, aw, ah] at `scale`, placed at (dx, dy). */
+interface Slice {
+  ax: number;
+  ay: number;
+  scale: number;
+  /** Card position of the slice's corner. */
+  dx: number;
+  dy: number;
+  /** The card pixels it covers, relative to (dx, dy): columns [x0, x1) and rows [y0, y1). */
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+function slice(room: Room, ax: number, ay: number, aw: number, ah: number, scale: number, dx: number, dy: number, dw: number, dh: number): Slice {
+  const [x0, x1] = run(dx, dw, CARD.w, ax, aw, room.cols, scale);
+  const [y0, y1] = run(dy, dh, CARD.h, ay, ah, room.rows, scale);
+  return { ax, ay, scale, dx, dy, x0, x1, y0, y1 };
+}
+
+/** Copies the slice into the card's RGB buffer: each art row is enlarged once, then copied down `scale` rows. */
+function paint(card: Uint8Array, room: Room, s: Slice) {
+  if (s.x0 >= s.x1) return;
+  const line = new Uint8Array((s.x1 - s.x0) * 3);
+  let drawn = -1;
+  for (let y = s.y0; y < s.y1; y++) {
+    const sy = s.ay + Math.floor(y / s.scale);
+    if (sy !== drawn) {
+      let sx = -1;
+      let c = 0;
+      for (let x = s.x0, i = 0; x < s.x1; x++, i += 3) {
+        const nx = s.ax + Math.floor(x / s.scale);
+        if (nx !== sx) (sx = nx), (c = room.rgb(sx, sy));
+        line[i] = c >> 16;
+        line[i + 1] = (c >> 8) & 255;
+        line[i + 2] = c & 255;
+      }
+      drawn = sy;
     }
+    card.set(line, ((s.dy + y) * CARD.w + s.dx + s.x0) * 3);
   }
 }
 
@@ -168,22 +204,22 @@ async function overlay(svg: string): Promise<Uint8Array> {
   return new Uint8Array(await sharp(Buffer.from(doc)).ensureAlpha().raw().toBuffer());
 }
 
-function laid(card: Uint8Array, over: Uint8Array): Uint8Array {
-  for (let p = 0, q = 0; p < card.length; p += 3, q += 4) {
-    const a = over[q + 3];
-    if (a === 0) continue;
-    if (a === 255) {
-      card[p] = over[q];
-      card[p + 1] = over[q + 1];
-      card[p + 2] = over[q + 2];
-      continue;
-    }
-    const f = a / 255;
-    card[p] += (over[q] - card[p]) * f;
-    card[p + 1] += (over[q + 1] - card[p + 1]) * f;
-    card[p + 2] += (over[q + 2] - card[p + 2]) * f;
+/** Lays text-layer pixel `p` (an index into the card's pixels) over the card. */
+function lay(card: Uint8Array, over: Uint8Array, p: number) {
+  const q = p * 4;
+  const a = over[q + 3];
+  if (a === 0) return;
+  const i = p * 3;
+  if (a === 255) {
+    card[i] = over[q];
+    card[i + 1] = over[q + 1];
+    card[i + 2] = over[q + 2];
+    return;
   }
-  return card;
+  const f = a / 255;
+  card[i] += (over[q] - card[i]) * f;
+  card[i + 1] += (over[q + 1] - card[i + 1]) * f;
+  card[i + 2] += (over[q + 2] - card[i + 2]) * f;
 }
 
 /** A card as a run of frames: `frame(i)` is the full 1200×630 RGB picture at frame i of the loop. */
@@ -192,14 +228,28 @@ export interface Shot {
   frame(i: number): Uint8Array;
 }
 
-function shot(paper: string, room: Room, over: Uint8Array, place: (card: Uint8Array) => void): Shot {
+/**
+ * Every frame is paper, then the room's slice, then the text layer. Only the slice moves, so paper with the
+ * text laid over it is built once, and the text is laid again only where it overlaps the slice.
+ */
+function shot(paper: string, room: Room, over: Uint8Array, s: Slice): Shot {
+  const still = blank(paper);
+  for (let p = 0; p < CARD.w * CARD.h; p++) lay(still, over, p);
+  const overlap: number[] = [];
+  for (let y = s.y0; y < s.y1; y++)
+    for (let x = s.x0; x < s.x1; x++) {
+      const p = (s.dy + y) * CARD.w + s.dx + x;
+      if (over[p * 4 + 3] !== 0) overlap.push(p);
+    }
   return {
     frames: FRAMES,
     frame(i) {
       room.at((i * LOOP_MS) / FRAMES);
-      const card = blank(paper);
-      place(card);
-      return laid(card, over);
+      // A fresh buffer per frame: the MP4 encoder may still be holding the last one.
+      const card = still.slice();
+      paint(card, room, s);
+      for (const p of overlap) lay(card, over, p);
+      return card;
     },
   };
 }
@@ -236,7 +286,7 @@ export async function homeCard({ name, line: sub, ids, now }: HomeCard): Promise
   // Name and line share one baseline across the band, a little low to sit visually centered.
   const y = 86;
   const over = await overlay(line(nameT, name, pad, y, theme.ink) + line(subT, sub, CARD.w - pad, y, theme.muted, 'end'));
-  return shot(theme.paper, room, over, (card) => paint(card, room, ax, ay, cols, rows, scale, 0, band, CARD.w, CARD.h - band));
+  return shot(theme.paper, room, over, slice(room, ax, ay, cols, rows, scale, 0, band, CARD.w, CARD.h - band));
 }
 
 export interface ProjectCard {
@@ -292,5 +342,5 @@ export async function projectCard({ id, name, byline, note, ids, now }: ProjectC
   ty += first;
   for (const l of lines) (svg += line(noteT, l, pad, ty, theme.soft)), (ty += lead);
   const over = await overlay(svg);
-  return shot(theme.paper, room, over, (card) => paint(card, room, ax, ay, aw, ah, scale, panel.x, panel.y, panel.w, panel.h));
+  return shot(theme.paper, room, over, slice(room, ax, ay, aw, ah, scale, panel.x, panel.y, panel.w, panel.h));
 }
