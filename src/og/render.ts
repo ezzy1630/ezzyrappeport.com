@@ -1,8 +1,8 @@
 /**
- * Build-time link-preview cards (1200×630). The pixels come from the room itself: drawScene renders the
- * day room into an indexed buffer, which is scaled by a whole number (nearest neighbour, never smoothed).
+ * Link-preview cards (1200×630), drawn on request from the room as it is right now (see conditions.ts).
+ * A card is a run of frames: drawScene renders the room into an indexed buffer, scaled by a whole number
+ * (nearest neighbour, never smoothed), with the text laid over it. Frame 0 is the PNG; all of them, the MP4.
  * Text is Hanken Grotesk, turned into SVG paths here so the rasterizer needs no installed fonts.
- * sharp lays the text over the room and writes the PNG.
  */
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -10,26 +10,34 @@ import opentype, { type Font } from 'opentype.js';
 import sharp from 'sharp';
 import { Pix } from '../room/gfx.ts';
 import { LEVELS, paletteRGB } from '../room/palette.ts';
-import { drawScene, lightMask, LAYOUTS, staticState, type ObjectId } from '../room/scene.ts';
+import { drawScene, lightMask, LAYOUTS, staticState, type ObjectId, type SceneState } from '../room/scene.ts';
+import type { Conditions } from './conditions.ts';
+import { FRAMES, LOOP_MS, pose } from './motion.ts';
 
 export const CARD = { w: 1200, h: 630 } as const;
 
-const INK = '#24212B';
-const MUTED = '#6B6672';
-const INK_SOFT = '#3B3742';
-const PAPER_HEX = '#F5F1EA';
-const PAPER: [number, number, number] = [0xf5, 0xf1, 0xea];
-/** Hairline around the picture: the room's own wall shade, so it reads as part of the art. */
-const FRAME = '#DCC6A2';
+/** The site's two themes (src/styles/tokens.css): the card goes over to the night desk when the room does. */
+const THEMES = {
+  day: { paper: '#F5F1EA', ink: '#24212B', muted: '#6B6672', soft: '#3B3742', frame: '#DCC6A2' },
+  night: { paper: '#1D1A21', ink: '#F1E9DC', muted: '#A8A097', soft: '#DDD4C6', frame: '#4C4550' },
+} as const;
+type Theme = (typeof THEMES)[keyof typeof THEMES];
+const themeOf = (c: Conditions): Theme => (c.phase === 'night' ? THEMES.night : THEMES.day);
+const rgbOf = (hex: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
 
 /* ------------------------------------------------------------------ type */
 
 const require = createRequire(import.meta.url);
 const fonts = new Map<number, Font>();
+/** Spelled out in full so the serverless bundle's file tracing (and astro.config's includeFiles) can see them. */
+const FONT_FILES = {
+  500: '@fontsource/hanken-grotesk/files/hanken-grotesk-latin-500-normal.woff',
+  600: '@fontsource/hanken-grotesk/files/hanken-grotesk-latin-600-normal.woff',
+} as const;
 function font(weight: 500 | 600): Font {
   let f = fonts.get(weight);
   if (!f) {
-    const file = require.resolve(`@fontsource/hanken-grotesk/files/hanken-grotesk-latin-${weight}-normal.woff`);
+    const file = require.resolve(FONT_FILES[weight]);
     f = opentype.parse(new Uint8Array(readFileSync(file)).buffer);
     fonts.set(weight, f);
   }
@@ -77,31 +85,45 @@ function fit(t: Type, s: string, max: number, min: number): Type {
 /* ------------------------------------------------------------------ pixels */
 
 /**
- * The day room drawn into a canvas of `cols`×`rows` art pixels. Extra width extends the walls and floor on
- * both sides (the room centers itself); extra height extends the floor toward the viewer.
+ * The room drawn into a canvas of `cols`×`rows` art pixels, ready to be posed and redrawn frame by frame.
+ * Extra width extends the walls and floor on both sides (the room centers itself); extra height extends
+ * the floor toward the viewer.
  */
-function roomPixels(cols: number, rows: number, ids: readonly ObjectId[], active: ObjectId | null = null) {
+function roomPixels(cols: number, rows: number, ids: readonly ObjectId[], c: Conditions, active: ObjectId | null = null) {
   const base = LAYOUTS.wide;
   const L = { ...base, h: Math.max(base.h, rows) };
   const ox = Math.floor((cols - base.w) / 2);
   // The scene is drawn at its own width: two-part objects (Etch's board, Dish Watch's rack, MonkeyClaw's
   // Jetson) place their second part in core coordinates, so a wider canvas would shift those parts.
   // The extra walls and floor come from an empty room drawn at full width with the same vanishing point.
-  const core = new Pix(base.w, L.h);
-  const st = staticState('day', [...ids]);
+  const live = (s: SceneState) => {
+    s.sun = c.sun;
+    s.weather = c.weather;
+    s.still = false;
+    return s;
+  };
+  const st = live(staticState(c.phase, [...ids]));
+  st.commit = c.commit;
   st.active = active;
-  drawScene(core, L, st);
-  const coreMask = lightMask(L, base.w, 'day', st);
+  // A picked object is shown settled into its picked state, not starting its pick-up animation.
+  st.activeT0 = -1000;
+  const core = new Pix(base.w, L.h);
+  const coreMask = lightMask(L, base.w, c.phase, st);
+  const empty = live(staticState(c.phase, []));
   const ext = new Pix(cols, L.h);
-  const empty = staticState('day', []);
   drawScene(ext, { ...L, furniture: () => {} }, empty);
-  const extMask = lightMask(L, cols, 'day', empty);
+  const extMask = lightMask(L, cols, c.phase, empty);
   const pal: [number, number, number][][] = [];
-  for (let lv = 0; lv < LEVELS; lv++) pal.push(paletteRGB('day', lv));
+  for (let lv = 0; lv < LEVELS; lv++) pal.push(paletteRGB(c.phase, lv, c.sun));
   return {
     cols,
     rows: L.h,
     ox,
+    /** Redraws the room at time `t` of the loop. */
+    at(t: number) {
+      pose(st, t);
+      drawScene(core, L, st);
+    },
     rgb: (x: number, y: number): [number, number, number] => {
       const cx = x - ox;
       if (cx >= 0 && cx < base.w) return pal[coreMask[y * base.w + cx]][core.d[y * base.w + cx]];
@@ -133,19 +155,53 @@ function paint(card: Uint8Array, room: Room, ax: number, ay: number, aw: number,
   }
 }
 
-function blank(): Uint8Array {
+function blank(paper: string): Uint8Array {
+  const rgb = rgbOf(paper);
   const card = new Uint8Array(CARD.w * CARD.h * 3);
-  for (let i = 0; i < card.length; i += 3) card.set(PAPER, i);
+  for (let i = 0; i < card.length; i += 3) card.set(rgb, i);
   return card;
 }
 
-async function encode(card: Uint8Array, svg: string): Promise<Uint8Array<ArrayBuffer>> {
-  const overlay = `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD.w}" height="${CARD.h}">${svg}</svg>`;
-  const out = await sharp(Buffer.from(card.buffer, card.byteOffset, card.byteLength), { raw: { width: CARD.w, height: CARD.h, channels: 3 } })
-    .composite([{ input: Buffer.from(overlay), top: 0, left: 0 }])
-    .png({ compressionLevel: 9, adaptiveFiltering: true })
-    .toBuffer();
-  return new Uint8Array(out);
+/** The text layer, rasterized once per card and laid over every frame. */
+async function overlay(svg: string): Promise<Uint8Array> {
+  const doc = `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD.w}" height="${CARD.h}">${svg}</svg>`;
+  return new Uint8Array(await sharp(Buffer.from(doc)).ensureAlpha().raw().toBuffer());
+}
+
+function laid(card: Uint8Array, over: Uint8Array): Uint8Array {
+  for (let p = 0, q = 0; p < card.length; p += 3, q += 4) {
+    const a = over[q + 3];
+    if (a === 0) continue;
+    if (a === 255) {
+      card[p] = over[q];
+      card[p + 1] = over[q + 1];
+      card[p + 2] = over[q + 2];
+      continue;
+    }
+    const f = a / 255;
+    card[p] += (over[q] - card[p]) * f;
+    card[p + 1] += (over[q + 1] - card[p + 1]) * f;
+    card[p + 2] += (over[q + 2] - card[p + 2]) * f;
+  }
+  return card;
+}
+
+/** A card as a run of frames: `frame(i)` is the full 1200×630 RGB picture at frame i of the loop. */
+export interface Shot {
+  frames: number;
+  frame(i: number): Uint8Array;
+}
+
+function shot(paper: string, room: Room, over: Uint8Array, place: (card: Uint8Array) => void): Shot {
+  return {
+    frames: FRAMES,
+    frame(i) {
+      room.at((i * LOOP_MS) / FRAMES);
+      const card = blank(paper);
+      place(card);
+      return laid(card, over);
+    },
+  };
 }
 
 /* ------------------------------------------------------------------ cards */
@@ -154,25 +210,33 @@ export interface HomeCard {
   name: string;
   line: string;
   ids: readonly ObjectId[];
+  now: Conditions;
 }
 
-/** The whole room, full bleed at 4×, under a paper band with the name. */
-export async function homeCard({ name, line: sub, ids }: HomeCard): Promise<Uint8Array<ArrayBuffer>> {
-  const scale = 4;
+/**
+ * The room under a paper band with the name. 5× art pixels, so on a phone timeline (where the card shows
+ * at about a quarter of this width) Ezzy and the Mac read as Ezzy and the Mac: the room's outer edges and
+ * most of the floor fall outside the frame.
+ */
+export async function homeCard({ name, line: sub, ids, now }: HomeCard): Promise<Shot> {
+  const theme = themeOf(now);
+  const scale = 5;
   const band = 120;
+  const base = LAYOUTS.wide;
   const cols = CARD.w / scale;
   const rows = Math.ceil((CARD.h - band) / scale);
-  const room = roomPixels(cols, rows, ids);
-  const card = blank();
-  paint(card, room, 0, 0, cols, rows, scale, 0, band, CARD.w, CARD.h - band);
+  const room = roomPixels(base.w, base.h, ids, now);
+  // Centered on the room's width; a few rows of ceiling go so the chair's wheels stay in.
+  const ax = Math.round((base.w - cols) / 2);
+  const ay = 4;
   const pad = 64;
   // Sized for a phone timeline, where the card shows at about a quarter of this width.
   const nameT: Type = { weight: 600, size: 72, track: -0.02 };
   const subT = fit({ weight: 500, size: 40, track: -0.01 }, sub, CARD.w - pad * 3 - width(nameT, name), 28);
   // Name and line share one baseline across the band, a little low to sit visually centered.
-  const base = 86;
-  const svg = line(nameT, name, pad, base, INK) + line(subT, sub, CARD.w - pad, base, MUTED, 'end');
-  return encode(card, svg);
+  const y = 86;
+  const over = await overlay(line(nameT, name, pad, y, theme.ink) + line(subT, sub, CARD.w - pad, y, theme.muted, 'end'));
+  return shot(theme.paper, room, over, (card) => paint(card, room, ax, ay, cols, rows, scale, 0, band, CARD.w, CARD.h - band));
 }
 
 export interface ProjectCard {
@@ -182,10 +246,12 @@ export interface ProjectCard {
   /** Optional approved line under the name (a project's `status`). */
   note?: string;
   ids: readonly ObjectId[];
+  now: Conditions;
 }
 
 /** Text on paper at the left; on the right, a framed slice of the room around the project's object, large. */
-export async function projectCard({ id, name, byline, note, ids }: ProjectCard): Promise<Uint8Array<ArrayBuffer>> {
+export async function projectCard({ id, name, byline, note, ids, now }: ProjectCard): Promise<Shot> {
+  const theme = themeOf(now);
   // The picture: an inset rounded panel, so the slice's cut edges read as a frame, not an accident.
   const inset = 28;
   const panel = { x: 540, y: inset, w: CARD.w - 540 - inset, h: CARD.h - inset * 2, r: 22 };
@@ -196,15 +262,13 @@ export async function projectCard({ id, name, byline, note, ids }: ProjectCard):
   const aw = Math.ceil(panel.w / scale);
   const ah = Math.ceil(panel.h / scale);
   // Enough canvas on every side that the slice never runs out of room.
-  const room = roomPixels(LAYOUTS.wide.w + aw * 2, LAYOUTS.wide.h + ah, ids, id);
+  const room = roomPixels(LAYOUTS.wide.w + aw * 2, LAYOUTS.wide.h + ah, ids, now, id);
   const ax = Math.round(room.ox + bx + bw / 2 - aw / 2);
   const ay = Math.max(0, Math.min(room.rows - ah, Math.round(by + bh / 2 - ah / 2)));
-  const card = blank();
-  paint(card, room, ax, ay, aw, ah, scale, panel.x, panel.y, panel.w, panel.h);
   const { x, y: py, w, h, r } = panel;
   const hole = `M${x + r} ${py}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${py + r}V${py + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${py + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${py + h - r}V${py + r}A${r} ${r} 0 0 1 ${x + r} ${py}Z`;
-  let svg = `<path fill="${PAPER_HEX}" fill-rule="evenodd" d="M0 0H${CARD.w}V${CARD.h}H0Z${hole}"/>`;
-  svg += `<path fill="none" stroke="${FRAME}" stroke-width="2" d="${hole}"/>`;
+  let svg = `<path fill="${theme.paper}" fill-rule="evenodd" d="M0 0H${CARD.w}V${CARD.h}H0Z${hole}"/>`;
+  svg += `<path fill="none" stroke="${theme.frame}" stroke-width="2" d="${hole}"/>`;
 
   const pad = 64;
   const max = panel.x - pad - 32;
@@ -222,10 +286,11 @@ export async function projectCard({ id, name, byline, note, ids }: ProjectCard):
   const byCap = 23, gapBy = 32, cap = Math.round(nameT.size * 0.72), first = 68, lead = 50;
   const blockH = byCap + gapBy + cap + (lines.length ? first + (lines.length - 1) * lead : 0);
   let ty = Math.round((CARD.h - blockH) / 2 - 24 + byCap);
-  svg += line(byT, byline, pad, ty, MUTED);
+  svg += line(byT, byline, pad, ty, theme.muted);
   ty += gapBy + cap;
-  svg += line(nameT, name, pad, ty, INK);
+  svg += line(nameT, name, pad, ty, theme.ink);
   ty += first;
-  for (const l of lines) (svg += line(noteT, l, pad, ty, INK_SOFT)), (ty += lead);
-  return encode(card, svg);
+  for (const l of lines) (svg += line(noteT, l, pad, ty, theme.soft)), (ty += lead);
+  const over = await overlay(svg);
+  return shot(theme.paper, room, over, (card) => paint(card, room, ax, ay, aw, ah, scale, panel.x, panel.y, panel.w, panel.h));
 }

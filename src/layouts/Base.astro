@@ -9,7 +9,7 @@ import monoLatin500 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-50
 import '../styles/base.css';
 import SiteFooter from '../components/SiteFooter.astro';
 import { site } from '../data/site';
-import { homeImage, type ShareImage } from '../og/cards';
+import { homeImage, X_CARD, type ShareImage } from '../og/cards';
 
 interface Props {
   /** Page title without the site name; omit on the home page. */
@@ -17,7 +17,7 @@ interface Props {
   description: string;
   noindex?: boolean;
   type?: 'website' | 'article';
-  /** Link-preview card (1200×630, built in src/pages/og/). Defaults to the home card. */
+  /** Link-preview card (1200×630, drawn live by src/pages/og/): still, video and player. Defaults to the home card. */
   image?: ShareImage;
 }
 const { title, description, noindex = false, type = 'website', image = homeImage } = Astro.props;
@@ -25,6 +25,8 @@ const { title, description, noindex = false, type = 'website', image = homeImage
 const fullTitle = title ? `${title} · ${site.name}` : site.name;
 const canonical = new URL(Astro.url.pathname, site.url).href;
 const ogImage = new URL(image.path, site.url).href;
+const ogVideo = new URL(image.video, site.url).href;
+const ogPlayer = new URL(image.player, site.url).href;
 const xHandle = '@' + new URL(site.contact.x.href).pathname.replace(/^\//, '');
 // Markdown twin for AI agents (src/pages/index.md.ts, work/[slug].md.ts); the home and project pages have one.
 const path = Astro.url.pathname;
@@ -122,7 +124,21 @@ const markdownAlt = path === '/' ? '/index.md' : /^\/work\/[^/]+\/$/.test(path) 
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content={image.alt} />
-    <meta name="twitter:card" content="summary_large_image" />
+    <meta property="og:video" content={ogVideo} />
+    <meta property="og:video:secure_url" content={ogVideo} />
+    <meta property="og:video:type" content="video/mp4" />
+    <meta property="og:video:width" content="1200" />
+    <meta property="og:video:height" content="630" />
+    <meta name="twitter:card" content={X_CARD} />
+    {X_CARD === 'player' && (
+      <>
+        <meta name="twitter:player" content={ogPlayer} />
+        <meta name="twitter:player:width" content="1200" />
+        <meta name="twitter:player:height" content="630" />
+        <meta name="twitter:player:stream" content={ogVideo} />
+        <meta name="twitter:player:stream:content_type" content="video/mp4" />
+      </>
+    )}
     <meta name="twitter:site" content={xHandle} />
     <meta name="twitter:creator" content={xHandle} />
     <meta name="twitter:title" content={fullTitle} />

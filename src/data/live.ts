@@ -14,7 +14,7 @@ type Json = Record<string, unknown>;
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 function token(): string | undefined {
-  const fromVite = (import.meta.env as Record<string, string | undefined>).GITHUB_TOKEN;
+  const fromVite = (import.meta.env as Record<string, string | undefined> | undefined)?.GITHUB_TOKEN;
   const fromNode = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
     ?.GITHUB_TOKEN;
   return fromVite || fromNode || undefined;
@@ -45,8 +45,8 @@ async function downrightStars(): Promise<number | undefined> {
 }
 
 /** The last few public commits, newest first: the head of each recent push, with its diff size. */
-async function recentCommits(): Promise<PublicCommit[]> {
-  const heads = pushHeads(await github(EVENTS_PATH));
+export async function recentCommits(limit?: number): Promise<PublicCommit[]> {
+  const heads = pushHeads(await github(EVENTS_PATH), limit);
   const out = await Promise.all(heads.map(async (h) => toCommit(h, await github(commitPath(h.repo, h.sha)))));
   return out.filter((c): c is PublicCommit => c !== undefined);
 }
