@@ -56,7 +56,7 @@ export interface Layout {
   cardY: number;
 }
 
-export type EzzyPose = 'type' | 'glance' | 'wave';
+export type EzzyPose = 'type' | 'glance' | 'wave' | 'sip';
 
 export interface SceneState {
   t: number;
@@ -75,6 +75,8 @@ export interface SceneState {
   gaze?: 'left' | 'right';
   /** Mid-yawn (late at night). */
   yawn?: boolean;
+  /** Leaning in toward the screen (while a commit types out). */
+  lean?: boolean;
   /** Which head he wears (they differ in the hair); the room lab switches it with ?ezzy=a|b|c|d. */
   look: E.Look;
   /** What he wears; the room lab switches it with ?outfit=hoodie|polo&color=forest|cobalt|cream. */
@@ -95,6 +97,16 @@ export interface SceneState {
   hop?: { id: ObjectId; t0: number };
   /** When the Mac's screen last switched commits: it blanks for a beat, then types the new one. */
   screenBlink?: number;
+}
+
+/** The lamp is on after sunset, at night, and before sunrise until the sun is properly up. */
+export function lampLit(phase: Phase, sun: Sun): boolean {
+  return phase === 'night' || phase === 'dusk' || (phase === 'morning' && sun.el < 2);
+}
+
+/** A low sun in the window behind the desk: on a clear evening it puts a warm edge on him. */
+function sunsetRim(st: SceneState): boolean {
+  return st.sun.az > 180 && st.sun.el > -1 && st.sun.el < 8 && (!st.weather || st.weather === 'clear');
 }
 
 /** The wall switch's size, art px. */
@@ -532,7 +544,7 @@ const DRAW: Record<ObjectId, Draw> = {
       p.px(bx + 8, by + 3, C.L);
     }
     p.blit(O.MAGNIFIER, x, y, true);
-    if (s.lamp && (st.phase === 'night' || st.phase === 'dusk')) on = 1;
+    if (s.lamp && lampLit(st.phase, st.sun)) on = 1;
     // Lens: glass by day, a lit ring when on.
     const lx = x + O.MAGNIFIER.w - 16, ly = y + 2;
     for (let j = 0; j < 5; j++) p.hline(lx + 3, ly + 1 + j, 10, on ? C.L : C.b);
@@ -661,11 +673,38 @@ function drawEzzy(p: Pix, L: Layout, st: SceneState, ox: number) {
   const look = shut ? null : st.gaze;
   const front = look === 'left' ? head.look.left : look === 'right' ? head.look.right : face.front;
   const side = st.yawn && !st.still ? head.yawn : look ? head.look.sideOn : face.side;
-  if (st.ezzy === 'glance') p.blit(front, x - 1, neck(front));
-  else p.blit(side, x - 1, neck(side));
+  // Leaning in: the head comes a pixel forward and down; the collar covers the neck.
+  const lean = st.lean && st.ezzy === 'type' ? 1 : 0;
+  const hs = st.ezzy === 'glance' ? front : side;
+  const hx = x - 1 + lean, hy = neck(hs) + lean;
+  p.blit(hs, hx, hy);
+  if (sunsetRim(st)) rimLight(p, hs, hx, hy);
   p.blit(o.body, x, y - o.top);
+  if (st.ezzy === 'sip') {
+    p.blit(o.sip, x + o.sipAt[0], y + o.sipAt[1]);
+    // A wisp of steam over the mug.
+    const sx = x + o.sipAt[0] + 10, sy = y + o.sipAt[1] - 2;
+    if (!st.still) p.px(sx + (Math.floor(t / 300) % 2), sy, C.p);
+    return;
+  }
   const f = st.typing && !st.still ? Math.floor(t / 130) % 2 : 0;
   p.blit(o.type[f], x + o.typeAt[0], y + o.typeAt[1]);
+}
+
+/**
+ * A warm rim on the window side of his head: the outermost pixel inside the outline on each row,
+ * hair or skin, goes to a warm gold the dusk light turns orange.
+ */
+function rimLight(p: Pix, s: Sprite, x: number, y: number) {
+  const warm = new Set([C.j, C.J, C.u, C.f, C.F, C.s]);
+  for (let j = 0; j < s.h; j++) {
+    for (let i = s.w - 1; i >= 0; i--) {
+      const v = s.d[j * s.w + i];
+      if (!v || v === C.k || v === C.w) continue;
+      if (warm.has(v)) p.px(x + i, y + j, v === C.f || v === C.F || v === C.s ? C.q : C.H);
+      break;
+    }
+  }
 }
 
 /* ------------------------------------------------------------------ Mac screen */
@@ -939,7 +978,9 @@ export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | n
   const m = new Uint8Array(W * H);
   const [wx, wy, ww, wh] = L.window;
   const inWindow = (x: number, y: number) => x >= wx + ox && x < wx + ox + ww && y >= wy && y < wy + wh;
-  if (phase === 'night' || phase === 'dusk') {
+  const sun = st?.sun ?? PHASE_SUN[phase];
+  const lamp = lampLit(phase, sun);
+  if (lamp) {
     const [lx0, ly] = L.lamp;
     const lx = lx0 + ox;
     for (let y = 0; y < H; y++)
@@ -953,12 +994,12 @@ export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | n
           const d = Math.hypot((x - lx) / 2.2, (y - ly) / 1.2);
           lv = d < 5 ? 2 : d < 8 ? 1 : 0;
         }
-        if (phase === 'dusk' && lv === 2) lv = 1;
+        if (phase !== 'night' && lv === 2) lv = 1;
         if (inWindow(x, y)) lv = 0;
         m[y * W + x] = lv;
       }
   }
-  sunbeam(L, W, H, m, ox, st?.sun ?? PHASE_SUN[phase], st?.weather ?? null);
+  sunbeam(L, W, H, m, ox, sun, st?.weather ?? null);
   // The Mac screen lights itself, and a little of the desk in front of it at night.
   const sx = L.imac[0] + ox + F.SCREEN.x, sy = L.imac[1] + F.SCREEN.y;
   for (let y = sy; y < sy + F.SCREEN.h; y++) for (let x = sx; x < sx + F.SCREEN.w; x++) m[y * W + x] = LIGHT.screen;
@@ -969,7 +1010,7 @@ export function lightMask(L: Layout, W: number, phase: Phase, st: SceneState | n
         if (x >= 0 && x < W && y >= 0 && m[i] === 0) m[i] = 1;
       }
   }
-  if (phase === 'night' || phase === 'dusk') {
+  if (lamp) {
     // Screen light on his face, and anything that should never go dark.
     const [ex, ey] = L.ezzy;
     for (let y = ey - 22; y < ey + 16; y++)

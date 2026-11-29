@@ -8,7 +8,7 @@
  */
 import { Pix } from './gfx.ts';
 import { palette32, type Phase } from './palette.ts';
-import { drawScene, lightMask, screenRect, staticState, GULL_MS, HOP_MS, LAYOUTS, type Layout, type ObjectId, type SceneState } from './scene.ts';
+import { drawScene, lampLit, lightMask, screenRect, staticState, GULL_MS, HOP_MS, LAYOUTS, type Layout, type ObjectId, type SceneState } from './scene.ts';
 import { pacificToday, PHASE_SUN, phaseOf, sunPosition, weatherFromCode, type Sun, type Weather } from './sky.ts';
 import type { LiveData, RoomProject } from './contract.ts';
 import { DEFAULT_LOOK, LOOKS, type Look } from './sprites/ezzy-heads.ts';
@@ -118,7 +118,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     // A flipped switch shows its own sky: a stand-in noon or midnight when it disagrees with the real one.
     const sun: Sun = phase === real ? realSun : PHASE_SUN[phase];
     if (switchBtn) switchBtn.setAttribute('aria-pressed', String(phase === 'night'));
-    root.toggleAttribute('data-dark', phase === 'night' || phase === 'dusk');
+    root.toggleAttribute('data-dark', lampLit(phase, sun));
     const moved = Math.abs(sun.el - st.sun.el) > 0.05 || Math.abs(sun.az - st.sun.az) > 0.05;
     if (phase !== st.phase || moved) {
       st.phase = phase;
@@ -634,6 +634,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   let gazeUntil = 0;
   let nextYawn = 20000 + Math.random() * 20000;
   let yawnUntil = 0;
+  let nextSip = 30000 + Math.random() * 20000;
   let nextBurst = 0;
   let typedAcc = 0;
   let holdUntil = 0;
@@ -737,6 +738,13 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
         yawnUntil = st.t + 1300;
         nextYawn = st.t + 45000 + Math.random() * 40000;
       }
+      // Now and then, a sip from his mug.
+      if (st.t > nextSip && st.t > gazeUntil && st.t > yawnUntil) {
+        st.ezzy = 'sip';
+        ezzyUntil = st.t + 1600;
+        nextSip = st.t + 35000 + Math.random() * 25000;
+        dirty = true;
+      }
       if (st.t < gazeUntil) gaze = 'right';
       if (st.t < gazeUntil || st.t < yawnUntil) {
         st.typing = false;
@@ -744,9 +752,12 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       }
     }
     const yawn = !st.active && st.ezzy === 'type' && st.t < yawnUntil;
-    if (gaze !== st.gaze || yawn !== !!st.yawn) {
+    // He leans in while a new commit types out on the Mac.
+    const lean = st.t < boostUntil;
+    if (gaze !== st.gaze || yawn !== !!st.yawn || lean !== !!st.lean) {
       st.gaze = gaze;
       st.yawn = yawn;
+      st.lean = lean;
       dirty = true;
     }
     if (st.ezzy === 'type' && st.t > nextGlance && !st.active) {

@@ -39,6 +39,9 @@ const LEGS = [
   '.............kkkkkkkkkk',
 ];
 
+/** The mug in the sip: white with a red band, the handle toward him under his fingers. */
+const SIP_MUG_ROWS = ['.........kkkk.', '........kpppPk', '.......kfprrPk', '.......kfpppPk', '........kkkkk.'];
+
 export interface Outfit {
   /** Seated body facing right, without the near arm. Row `top` is the top of the collar (the scene's y). */
   body: Sprite;
@@ -49,6 +52,9 @@ export interface Outfit {
   /** Near arm raised in a wave, two frames, and where its top-left sits relative to (x, y). */
   wave: readonly [Sprite, Sprite];
   waveAt: readonly [number, number];
+  /** Near arm bent up, holding a mug to his mouth (a sip), and where its top-left sits relative to (x, y). */
+  sip: Sprite;
+  sipAt: readonly [number, number];
   /** Front-view shoulders for the bust. 19 wide; the neck is x 7–11 and starts at row 0. */
   shoulders: Sprite;
 }
@@ -102,6 +108,22 @@ const HOODIE: Outfit = {
       '....kkkkkkkkkkkkkkk',
     ]),
   ],
+  sipAt: [2, -6],
+  sip: grid([
+    '',
+    ...SIP_MUG_ROWS,
+    '.......kfk',
+    '......k23k',
+    '.kkkk.k23k',
+    'k2333kk23k',
+    'k1223k123k',
+    'k1223k123k',
+    '.k1223123k',
+    '.k122312k',
+    '..k12212k',
+    '...k111k',
+    '....kkk',
+  ]),
   waveAt: [9, -14],
   wave: [
     grid([
@@ -199,6 +221,21 @@ const POLO: Outfit = {
       '....kkkkkkkkkkkkkkk',
     ]),
   ],
+  sipAt: [2, -6],
+  sip: grid([
+    '',
+    ...SIP_MUG_ROWS,
+    '.......kfk',
+    '......kfFk',
+    '.kkk..kfFk',
+    'k223k.kfFk',
+    'k2223kkfFk',
+    'k1111kffk',
+    '.kfffkfFk',
+    '.kFffffk',
+    '..kFFFk',
+    '...kkk',
+  ]),
   waveAt: [9, -14],
   wave: [
     grid([
@@ -279,6 +316,7 @@ export function dressed(outfit: OutfitName, color: ColorName): Outfit {
     body: r(o.body),
     type: [r(o.type[0]), r(o.type[1])],
     wave: [r(o.wave[0]), r(o.wave[1])],
+    sip: r(o.sip),
     shoulders: r(o.shoulders),
   };
   dressedCache.set(key, out);

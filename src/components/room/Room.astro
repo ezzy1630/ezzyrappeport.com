@@ -72,7 +72,8 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
         var theme = window.siteTheme;
         // The room's zoom-out on the way back needs to know if this load was revealed before it mounted.
         addEventListener('pagereveal', function () { r.setAttribute('data-revealed', ''); }, { once: true });
-        // Dark like the runtime decides it (src/room/sky.ts): night, or dusk (the sun under 8° after noon).
+        // Dark like the runtime decides it (lampLit in src/room/scene.ts): night, dusk (the sun under 8° after
+        // noon) or before sunrise (under 2° in the morning).
         // A switched-on night is dark; a switched-on day isn't.
         if (!theme) return;
         if (theme.night) return r.setAttribute('data-dark', '');
@@ -80,7 +81,8 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
         try {
           var now = new Date();
           var h = +now.toLocaleString('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' });
-          if (theme.sunAt(now) < 8 && h >= 12) r.setAttribute('data-dark', '');
+          var el = theme.sunAt(now);
+          if ((el < 8 && h >= 12) || (el < 2 && h < 12)) r.setAttribute('data-dark', '');
         } catch (e) {}
       })();
     </script>
