@@ -8,6 +8,8 @@ import monoLatin400 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-40
 import monoLatin500 from '@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2?url';
 import '../styles/base.css';
 import SiteFooter from '../components/SiteFooter.astro';
+import Analytics from '@vercel/analytics/astro';
+import SpeedInsights from '@vercel/speed-insights/astro';
 import { site } from '../data/site';
 import { homeImage, X_CARD, type ShareImage } from '../og/cards';
 
@@ -154,6 +156,10 @@ const markdownAlt = path === '/' ? '/index.md' : /^\/work\/[^/]+\/$/.test(path) 
       <slot />
     </main>
     <SiteFooter />
+    {/* Vercel Web Analytics and Speed Insights: cookieless, same-origin (/_vercel/...), so the CSP needs nothing extra.
+        Left out of the X card player (CardPlayer.astro) so embedded plays don't count as page views. */}
+    <Analytics />
+    <SpeedInsights />
   </body>
 </html>
 
