@@ -24,3 +24,7 @@ pnpm-debug.log*
 .idea/
 .vercel
 .env*
+
+# Guestbook notes on a dev machine (src/lib/guestbook.ts)
+.guestbook.json
+.guestbook.json.tmp

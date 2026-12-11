@@ -19,4 +19,19 @@ images:
 draftBody: false
 ---
 
-Everything runs locally on a Jetson next to the sink. It learns whose dishes are whose from visits housemates have named, and a person confirms before anyone gets blamed.
+## How it catches you
+
+1. **It sees the dish.** The camera watches the sink and the counter around it.
+2. **The clock starts.** You get two hours.
+3. **It works out whose it is.** It learns from visits housemates have already named.
+4. **Someone confirms.** Nobody gets blamed until a person says so.
+
+<!-- image 1 -->
+
+## The weekly league
+
+Late dishes score points. At the end of the week, whoever has the most is up for kitchen duty.
+
+## It never leaves the kitchen
+
+Everything runs locally on a Jetson next to the sink: the camera, the model and every picture. No footage leaves the house.

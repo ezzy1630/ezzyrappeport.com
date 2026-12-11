@@ -1,0 +1,31 @@
+---
+/** Caveira's page opens on its pixel skull, loose enough to play with (src/toys/caveira.ts). */
+---
+<div class="toy" data-toy-caveira>
+  <div class="view lip" data-view><canvas data-picture aria-hidden="true"></canvas></div>
+  <div class="panel">
+    <p class="say" data-say>Caveira is Portuguese for skull. Poke it.</p>
+    <div class="dots" role="group" aria-label="Where Caveira runs">
+      {[['skull', 'The skull'], ['terminal', 'Terminal'], ['desktop', 'Desktop'], ['phone', 'iPhone']].map(([id, name], i) => (
+        <button type="button" data-mode={id} aria-pressed={i === 0 ? 'true' : 'false'} aria-label={name}><i></i></button>
+      ))}
+    </div>
+  </div>
+</div>
+
+<script>
+  import { mountCaveira } from '../../toys/caveira';
+  document.querySelectorAll<HTMLElement>('[data-toy-caveira]').forEach((el) => mountCaveira(el));
+</script>
+
+<style>
+  .view { background: #0d0906; cursor: pointer; }
+  .view canvas { image-rendering: auto; touch-action: pan-y; }
+  /* One square for each, and the one that's up stretches out and fills while it plays. */
+  .dots { display: flex; margin: 0 -8px 0 auto; }
+  .dots button { display: grid; place-items: center; height: var(--tap); padding: 0 8px; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .dots i { display: block; width: 9px; height: 9px; background: linear-gradient(var(--ink), var(--ink)) 0 0 / calc(var(--p, 0) * 100%) 100% no-repeat, var(--rule-deep); transition: width 260ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  @media (hover: hover) { .dots button:hover i { background-color: var(--muted); } }
+  .dots [aria-pressed='true'] i { width: 36px; }
+  .dots button:focus-visible { outline-offset: -6px; }
+</style>

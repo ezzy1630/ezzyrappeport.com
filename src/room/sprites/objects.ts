@@ -1,4 +1,4 @@
-import { grid } from '../gfx.ts';
+import { grid, type Sprite } from '../gfx.ts';
 
 /*
  * The project objects. Light from the right: highlights sit on right edges, shade on the left.
@@ -88,6 +88,51 @@ export const TROPHY = grid([
   '...kkkkkkkkkkkkk',
 ]);
 
+/** MonkeyClaw's monkey, holding its trophy up: two frames of a victory dance. 17×11. */
+export const MONKEY = grid([
+  'khhk.........khhk',
+  '.khhkkkkkkkkkhhk.',
+  '..khhhhhhhhhhhk..',
+  '.kkhhffhhhffhhkk.',
+  'kfkhffffhffffhkfk',
+  'kfkhfkffffkffhkfk',
+  '.kkhffffffffhkk..',
+  '...khfkkkkfhk....',
+  '....kkffffkk.....',
+  '...khhhhhhhhk....',
+  '...khkkkkkkhk....',
+]);
+export const MONKEY_2 = grid([
+  '.khhk.......khhk.',
+  '.khhkkkkkkkkkhhk.',
+  '..khhhhhhhhhhhk..',
+  '.kkhhffhhhffhhkk.',
+  'kfkhffffhffffhkfk',
+  'kfkhfkffffkffhkfk',
+  '.kkhffffffffhkk..',
+  '...khfkppkfhk....',
+  '....kkfkkfkk.....',
+  '...khhhhhhhhk....',
+  '..khkkkkkkkhk....',
+]);
+
+/** The monkey at work: arms down, minding its claw. 15×13. */
+export const MONKEY_SIT = grid([
+  '...kkkkkkkkk...',
+  '..khhhhhhhhhk..',
+  '.kkhffhhhffhkk.',
+  'kfkffffhffffkfk',
+  'kfkfkffffkffkfk',
+  '.kkffffffffkk..',
+  '..kffkkkkffk...',
+  '...kkffffkk....',
+  '..khhkkkkhhk...',
+  '.khhhhhhhhhhk..',
+  '.khkhhqqhhkhk..',
+  '.khkhqqqqhkhk..',
+  '..kkkkkkkkkk...',
+]);
+
 /** The prize: a dark Jetson dev kit box with a kraft edge, leaning nearby. 13×9. */
 export const JETSON = grid([
   'kkkkkkkkkkkkk',
@@ -101,8 +146,8 @@ export const JETSON = grid([
   'kkkkkkkkkkkkk',
 ]);
 
-/** Kutta: a small clear wind tunnel on a base, a race car on a sting. 46×20. Glass is left transparent. */
-export const TUNNEL = grid([
+/** Kutta: a small clear wind tunnel on a base, a race car in it. 46×20. Glass is left transparent. */
+const TUNNEL_AND_CAR = grid([
   '.kkkkkkk..................................kkkk',
   'kKKKKKKKkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkmmk',
   'kKkkkkKKk.p...........................p...kmmk',
@@ -123,6 +168,24 @@ export const TUNNEL = grid([
   '........kKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKk',
   '........kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk',
 ]);
+
+/** Where the car sits in the tunnel's sprite: [x, y, w, h]. */
+export const CAR_AT = [19, 7, 20, 8] as const;
+/** The tunnel and its car apart, so the car can be picked up. */
+function split(): [Sprite, Sprite] {
+  const t = TUNNEL_AND_CAR;
+  const [cx, cy, w, h] = CAR_AT;
+  const car: Sprite = { w, h, d: new Uint8Array(w * h) };
+  const empty: Sprite = { ...t, d: t.d.slice() };
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = (cy + y) * t.w + cx + x;
+      car.d[y * w + x] = t.d[i];
+      empty.d[i] = 0;
+    }
+  return [empty, car];
+}
+export const [TUNNEL, CAR] = split();
 
 /** Etch: a desk magnifier lamp over a little green board with a chip. 26×32. Base clamps at the right. */
 export const MAGNIFIER = grid([
@@ -193,33 +256,20 @@ export const DISHRACK = grid([
   '.kk............................kk',
 ]);
 
-/** Argyph: a corkboard with index cards and a dark terminal sticky note. 40×30. */
-export const CORKBOARD = grid([
-  'kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk',
-  'kOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOqk',
-  'kOqoqooqoqooqqoqoqooqoqooqqoqoqooqoqooqk',
-  'kOoqkkkkkkkkkkkqooqoqooqoooqoqoqoooqoOqk',
-  'kOoqkpppprpppPkoqoqkkkkkkkkkkkoqoqoqoOqk',
-  'kOqokpPPPPPPPPkqoqkkkkkkkkkkkkkoqoqooOqk',
-  'kOoqkppppppppPkoqokkEkkkkkkkkkkqoqoqoOqk',
-  'kOqokpPPPPPPPPkqookkkEkkkkkkkkkoqoqooOqk',
-  'kOoqkppppppppPkoqokkEkkEEEkkkkkqoqoqoOqk',
-  'kOqokpPPPPPpPPkqookkkkkkkkkkkkkoqoqooOqk',
-  'kOoqkppppppppPkoqokkmkmmmkmmkkkqoqoqoOqk',
-  'kOqokkkkkkkkkkkqookkkkkkkkkkkkkoqoqooOqk',
-  'kOoqoqoqoqoqoqoqoqokkkkkkkkkkkkqoqoqoOqk',
-  'kOqoqoqoqoqqoqoqoqoqoqoqoqooqoqoqoqooOqk',
-  'kOoqoqokkkkkkkkkkkkqoqoqokkkkkkkkkkqoOqk',
-  'kOqoqookpppppypppPkoqoqookppppprpPkqoOqk',
-  'kOoqoqokpPPPPPPPPPkqoqoqokpPPPPPPPkoqOqk',
-  'kOqoqookppppppppPPkoqoqookppppppPPkqoOqk',
-  'kOoqoqokpPPPPPPPPPkqoqoqokpPPPPPPPkoqOqk',
-  'kOqoqookpPPPPPpPPPkoqoqookppppppPPkqoOqk',
-  'kOoqoqokkkkkkkkkkkkqoqoqokkkkkkkkkkoqOqk',
-  'kOqoqoqoqoqoqqoqoqoqoqoqoqoqoqoqoqoqoOqk',
-  'kOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOqk',
-  'kqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqk',
-  'kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk',
+/** Argyph: a dark terminal sticky note, pinned on the corkboard. 12×12. */
+export const STICKY = grid([
+  'kkkkkkkkkkkk',
+  'kkkkkkkkkkkk',
+  'kkEkkkkkkkkk',
+  'kkkEkkkkkkkk',
+  'kkEkkkkkkkkk',
+  'kkkkkkkkkkkk',
+  'kkmkmmmkmkkk',
+  'kkkkkkkkkkkk',
+  'kkmmkmmkkkkk',
+  'kkkkkkkkkkkk',
+  'kkkkkkkkkkkk',
+  'kkkkkkkkkkkk',
 ]);
 
 /** FlowE: a phone on a little stand, screen lit with a white swirl on black. 9×14. */

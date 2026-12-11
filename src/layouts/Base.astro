@@ -146,6 +146,8 @@ const markdownAlt = path === '/' ? '/index.md' : /^\/work\/[^/]+\/$/.test(path) 
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
     <meta name="twitter:image:alt" content={image.alt} />
+    {/* Chrome gets a project's page ready while the pointer is on its link, so it opens at once. */}
+    <script type="speculationrules" is:inline set:html={JSON.stringify({ prerender: [{ where: { href_matches: '/work/*' }, eagerness: 'moderate' }] })} />
     <slot name="head" />
   </head>
   <body>

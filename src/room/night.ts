@@ -11,6 +11,8 @@ import { drawScene, lightMask, LAYOUTS, staticState, type ObjectId } from './sce
 /** Same breakpoint as the 404's CSS, where the picture switches to the tall layout. */
 const TALL = '(max-width: 599px)';
 const STEP_MS = 150;
+/** Columns of room past each side, so it runs off both edges of the screen. */
+export const MARGIN = { wide: 256, tall: 96 };
 
 export function mountNight(root: HTMLElement, ids: ObjectId[]) {
   const canvas = root.querySelector<HTMLCanvasElement>('canvas')!;
@@ -30,11 +32,12 @@ export function mountNight(root: HTMLElement, ids: ObjectId[]) {
     const next = tall.matches ? LAYOUTS.tall : LAYOUTS.wide;
     if (next === L) return next;
     L = next;
-    canvas.width = L.w;
+    const w = L.w + MARGIN[L === LAYOUTS.tall ? 'tall' : 'wide'] * 2;
+    canvas.width = w;
     canvas.height = L.h;
-    pix = new Pix(L.w, L.h);
-    img = ctx!.createImageData(L.w, L.h);
-    mask = lightMask(L, L.w, 'night', st);
+    pix = new Pix(w, L.h);
+    img = ctx!.createImageData(w, L.h);
+    mask = lightMask(L, w, 'night', st);
     return L;
   }
   function frame() {

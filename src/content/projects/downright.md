@@ -17,11 +17,30 @@ links:
   - { label: "GitHub", href: "https://github.com/ezzy1630/Downright" }
 icon: "../../assets/projects/downright/icon.png"
 images:
-  - src: "../../assets/projects/downright/showcase.png"
-    alt: "Downright showing a rendered Markdown document on macOS"
+  - src: "../../assets/projects/downright/launch-film.jpg"
+    alt: "Downright's launch film: a Markdown plan open in Downright on a MacBook, under the words Same file. Beautifully rendered."
+    caption: "The launch film. 33 seconds, with sound."
+    video: "https://downright.cc/assets/downright-launch-film.mp4"
+  - src: "../../assets/projects/downright/document.webp"
+    alt: "Downright on macOS with its test document open: headings, math, a table, a callout, highlighted code and a Mermaid diagram"
+    caption: "The real app, in the Warm Dark theme, showing the document I test rendering with."
 draftBody: false
 ---
 
-Downright opens Markdown files like real Mac documents: Finder previews, Quick Look, themes, and an editor built on TextKit 2 instead of a web view. It never rewrites the bytes of your file behind your back.
+## Your agent writes Markdown. Stop reading it raw.
 
-It's listed in Awesome Mac and other curated lists, and it ships signed, notarized updates through Sparkle.
+Plans, reports, READMEs: coding agents hand you Markdown all day. Downright opens those files like real Mac documents. When an agent changes one, the edit lands while you read and you keep your place. If you have edits of your own that aren't saved, it never replaces them without asking.
+
+<!-- image 1 -->
+
+## Native all the way down
+
+There's no web view in it. The editor is built on AppKit and TextKit 2, and it draws math, Mermaid diagrams, tables and callouts itself. Finder shows a thumbnail of every Markdown file, and the space bar opens one in Quick Look. It never rewrites the bytes of your file behind your back.
+
+<!-- image 2 -->
+
+## Easy to get around
+
+Tabs run down the side, each with a tiny picture of its document. Links can open a file at an exact line, and a swipe takes you between the document and its source.
+
+Downright is listed in Awesome Mac and other curated lists, and it ships signed, notarized updates through Sparkle.

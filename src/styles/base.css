@@ -107,8 +107,8 @@ a:hover { color: var(--link-deep); text-decoration-color: currentColor; }
 }
 .link-nav:hover { color: var(--ink); }
 .link-nav .pixel-icon { transition: transform 160ms ease; }
-.link-nav:hover .pixel-icon[data-dir='left'] { transform: translateX(-3px); }
-.link-nav:hover .pixel-icon[data-dir='right'] { transform: translateX(3px); }
+@media (hover: hover) { .link-nav:hover .pixel-icon[data-dir='left'] { transform: translateX(-3px); } }
+@media (hover: hover) { .link-nav:hover .pixel-icon[data-dir='right'] { transform: translateX(3px); } }
 
 /*
  * The paper tag: small caps label on a slip of paper, slightly crooked, with a hard offset shadow.
@@ -203,6 +203,10 @@ a:hover { color: var(--link-deep); text-decoration-color: currentColor; }
 .page > .wide { grid-column: wide; }
 .page > .full { grid-column: full; }
 
+/* The wooden edge a scene stands on: four pixel rows under it (outline, light, wood, outline), like the desk. */
+.lip { box-shadow: 0 var(--lip) #2b2130, 0 calc(var(--lip) * 2) #ebb97c, 0 calc(var(--lip) * 3) #c7864f, 0 calc(var(--lip) * 4) #2b2130; }
+:root[data-theme='night'] .lip { box-shadow: 0 var(--lip) #120f16, 0 calc(var(--lip) * 2) #94785f, 0 calc(var(--lip) * 3) #65483c, 0 calc(var(--lip) * 4) #120f16; }
+
 /* A section whose label hangs in the left margin on wide screens. Contact's "Email me" uses the same type. */
 .section-label {
   font-size: var(--text-sm);
@@ -248,7 +252,111 @@ html.vt-zoom::view-transition-new(*) {
 ::view-transition-new(*.sprite) {
   image-rendering: pixelated;
 }
+/* A project's sprite on its way between two pages. */
+::view-transition-group(*.sprite) {
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.3, 0, 0.1, 1);
+}
+/* The room's light switch (src/room/runtime.ts): the new light spreads over the old one. */
+html.vt-light::view-transition-group(root) { animation-duration: 620ms; }
+html.vt-light::view-transition-old(root),
+html.vt-light::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+html.vt-light [data-astro-transition-scope] { view-transition-name: none !important; }
 @media (prefers-reduced-motion: reduce) {
   @view-transition { navigation: none; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/*
+ * The playable things at the top of a project page (src/components/toys/): one frame, one control strip,
+ * one line saying it's a toy.
+ */
+/* The thing itself: big pixels, filling its box. */
+.toy .view {
+  position: relative;
+  overflow: hidden;
+  height: calc(var(--rows-w) * var(--k-w) * 1px);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (max-width: 639px) { .toy .view { height: calc(var(--rows-t) * var(--k-t) * 1px); } }
+.toy .view canvas { position: relative; display: block; max-width: none; image-rendering: pixelated; touch-action: manipulation; }
+.toy .poke {
+  flex: none;
+  min-height: var(--tap);
+  padding: 0 var(--s-5);
+  border: 0;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 160ms cubic-bezier(0.3, 1.6, 0.5, 1), background-color 140ms ease;
+}
+.toy .poke:hover:not(:disabled) { background: var(--ink-soft); }
+.toy .poke[hidden] { display: none; }
+.toy .poke:disabled { opacity: 0.45; cursor: default; }
+.toy .poke:active { transform: scale(0.97); }
+.toy .say { flex: 1 1 8rem; min-width: 0; font-size: var(--text-sm); line-height: 1.35; color: var(--ink-soft); }
+.toy .tally { flex: none; font-size: 0.875rem; color: var(--muted); white-space: nowrap; }
+/* Two lines' worth of room, so a longer line doesn't move the page. */
+@media (max-width: 639px) { .toy .say { min-height: 2.7em; align-content: center; } .toy .panel { flex-wrap: nowrap; } .toy .panel .wide { display: none; } }
+.toy .panel {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  min-height: var(--tap);
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  width: min(var(--measure), 100% - var(--gutter) * 2);
+  margin: calc(var(--lip) * 4 + var(--s-4)) auto 0;
+}
+.toy button:not(.bare) { font: inherit; }
+/* Only for a keyboard: everyone else touches the scene. */
+.toy .spare:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.toy .again { flex: none; min-height: var(--tap); padding: 0; border: 0; background: none; color: var(--ink); font-size: var(--text-sm); font-weight: 620; text-decoration: underline; text-decoration-color: var(--rule-deep); text-underline-offset: 0.22em; cursor: pointer; }
+.toy .again[hidden] { display: none; }
+/* A switch: a paper tile that slides along a slot. */
+.toy .flip { flex: none; margin-left: var(--s-3); display: inline-flex; align-items: center; gap: 10px; min-height: var(--tap); padding: 0; border: 0; background: none; color: var(--ink); font-size: var(--text-sm); font-weight: 620; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.toy .flip i { position: relative; width: 46px; height: 24px; background: var(--rule-deep); border-radius: 3px; box-shadow: inset 0 2px 0 rgb(0 0 0 / 0.12); transition: background-color 200ms ease; }
+.toy .flip i::before { content: ''; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; background: #fdf8ee; border-radius: 2px; box-shadow: 0 1px 0 rgb(0 0 0 / 0.3); transition: transform 260ms cubic-bezier(0.3, 1.4, 0.5, 1); }
+.toy .flip[aria-checked='true'] i { background: #4c7a4e; }
+.toy .flip[aria-checked='true'] i::before { transform: translateX(22px); }
+.toy .drag { display: inline-flex; align-items: center; gap: var(--s-3); margin-left: auto; font-size: var(--text-sm); color: var(--muted); }
+.toy .drag .num { min-width: 3.2em; color: var(--ink); text-align: right; }
+.toy .meter { --f: 0.125; width: 92px; height: 10px; border: 1px solid var(--muted); background: linear-gradient(90deg, #d9573f calc(var(--f) * 100%), transparent 0); }
+@media (max-width: 400px) { .toy .meter { width: 56px; } }
+/* What the thing above is, in the caption's type. */
+.hero-note { margin-top: var(--s-4); font-size: var(--text-sm); line-height: 1.5; color: var(--muted); }
+
+/* A picture, opened (src/lib/lightbox.ts). */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: none;
+  color: #fdf8ee;
+}
+.lightbox::backdrop { background: rgb(29 26 33 / 0); }
+.lightbox::before { content: ''; position: absolute; inset: 0; background: #1d1a21; opacity: 0; transition: opacity 260ms ease; }
+.lightbox[data-up]::before { opacity: 1; }
+.lightbox-scroll { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; cursor: zoom-out; }
+.lightbox img { max-width: none; transform-origin: 0 0; background: #fff; user-select: none; -webkit-user-select: none; }
+.lightbox[data-zoomable] img { cursor: zoom-in; }
+.lightbox[data-close-up] .lightbox-scroll { display: block; overflow: auto; overscroll-behavior: contain; }
+.lightbox[data-close-up] img { cursor: grab; }
+.lightbox-cap { position: absolute; left: 0; right: 0; bottom: 0; margin: auto; max-width: 46rem; padding: var(--s-3) var(--s-5) calc(var(--s-3) + env(safe-area-inset-bottom, 0px)); font-size: var(--text-sm); line-height: 1.45; text-align: center; pointer-events: none; }
+.lightbox-x { position: absolute; right: calc(8px + env(safe-area-inset-right, 0px)); top: calc(8px + env(safe-area-inset-top, 0px)); width: 48px; height: 48px; display: grid; place-items: center; border: 0; border-radius: 4px; background: rgb(29 26 33 / 0.6); color: inherit; cursor: pointer; }
+.lightbox-cap, .lightbox-x { opacity: 0; transition: opacity 200ms ease; }
+.lightbox[data-up] :is(.lightbox-cap, .lightbox-x) { opacity: 1; transition-delay: 160ms; }
+.lightbox[data-close-up] .lightbox-cap { opacity: 0; transition-delay: 0s; }

@@ -1,0 +1,32 @@
+---
+/** The speaker: turns the site's small sounds off and on (src/lib/sound.ts). Shows only when scripts run. */
+import PixelIcon from './PixelIcon.astro';
+interface Props { class?: string }
+const { class: cls } = Astro.props;
+---
+<button type="button" class:list={['sound', cls]} data-sound hidden aria-pressed="true" aria-label="Sound" title="Sound">
+  <span class="on"><PixelIcon name="sound-on" /></span>
+  <span class="off"><PixelIcon name="sound-off" /></span>
+</button>
+
+<script>
+  import { setSound, sound, soundOn } from '../lib/sound';
+  const all = [...document.querySelectorAll<HTMLButtonElement>('[data-sound]')];
+  const show = () => all.forEach((b) => ((b.hidden = false), b.setAttribute('aria-pressed', String(soundOn()))));
+  all.forEach((b) =>
+    b.addEventListener('click', () => {
+      setSound(!soundOn());
+      if (soundOn()) sound.tick();
+    }),
+  );
+  document.addEventListener('sitesound', show);
+  show();
+</script>
+
+<style>
+  .sound { display: grid; place-items: center; width: var(--tap); height: var(--tap); padding: 0; border: 0; background: none; color: inherit; cursor: pointer; border-radius: 6px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .sound[hidden] { display: none; }
+  .sound > span { grid-area: 1 / 1; }
+  .sound[aria-pressed='true'] .off, .sound[aria-pressed='false'] .on { visibility: hidden; }
+  .sound:active { transform: scale(0.92); }
+</style>

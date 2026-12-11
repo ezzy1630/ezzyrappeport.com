@@ -22,28 +22,26 @@ export const PAGE = {
   /** .topbar padding-top (rem) + the 44px home link + the gap above the band (rem). */
   topRem: 0.75,
   linkPx: 44,
-  gapRem: 0.5,
-  /** The page grid's wide column (tokens.css --wide) and gutters (--gutter, wider from 48rem). */
-  wideRem: 64,
-  gutterRem: 1.25,
-  gutterWideRem: 2,
-  gutterWideFromRem: 48,
+  gapRem: 0.75,
 } as const;
 
-/** Band height to aim for (CSS px; the real height is a whole number of art rows) and the widest band. */
-const BAND = { tall: { h: 216, maxW: 640 }, wide: { h: 288, maxW: 1024 } } as const;
+/**
+ * Band height to aim for (CSS px; the real height is a whole number of art rows) and the widest band. What's at
+ * the top of the page takes its height from this, so the pixels turn into it in place.
+ */
+const BAND = { tall: { h: 320, maxW: 640 }, wide: { h: 440, maxW: 2560 } } as const;
 
 /**
  * How each object is framed: scale `k`, and how far (art px) to move the camera from the object's center
  * so its surface reads and neighbors stay at the edges.
  */
-interface Frame { k: number; dx?: number; dy?: number }
+interface Frame { k: number; dx?: number; dy?: number; h?: number }
 const FRAMES: Record<ObjectId, Record<HeaderMode, Frame>> = {
-  downright: { tall: { k: 7, dy: -4 }, wide: { k: 9, dy: 1 } },
+  downright: { tall: { k: 7, dy: -4, h: 430 }, wide: { k: 9, dy: 1, h: 510 } },
   caveira: { tall: { k: 7, dy: 1 }, wide: { k: 9, dx: 10, dy: 1 } },
   monkeyclaw: { tall: { k: 5, dy: 2 }, wide: { k: 7, dx: 20, dy: 2 } },
   kutta: { tall: { k: 5, dx: 8, dy: -2 }, wide: { k: 7, dx: -8, dy: 2 } },
-  dishwatch: { tall: { k: 4, dx: -6 }, wide: { k: 6, dx: -6, dy: 2 } },
+  dishwatch: { tall: { k: 4, dx: -6, h: 340 }, wide: { k: 6, dx: -6, dy: 2 } },
   izu: { tall: { k: 7, dx: -4, dy: -2 }, wide: { k: 11, dx: 12 } },
   etch: { tall: { k: 5 }, wide: { k: 7, dx: -16, dy: 1 } },
   argyph: { tall: { k: 5 }, wide: { k: 6 } },
@@ -53,7 +51,7 @@ const FRAMES: Record<ObjectId, Record<HeaderMode, Frame>> = {
 };
 
 /** Room drawn around the core composition, so a slice never runs out of wall or floor. */
-const MARGIN_X = 160;
+const MARGIN_X = 260;
 const MARGIN_Y = 80;
 
 export interface Slice {
@@ -126,7 +124,7 @@ export function headerSlice(id: ObjectId, mode: HeaderMode, phase: HeaderPhase =
 
   const f = FRAMES[id][mode];
   const k = f.k;
-  const rows = Math.round(BAND[mode].h / k);
+  const rows = Math.round((f.h ?? BAND[mode].h) / k);
   const cols = Math.ceil(BAND[mode].maxW / k / 2) * 2 + 2;
   const ox = Math.floor((W - L.w) / 2);
   const centerX = Math.round((bx0 + bx1 + 1) / 2 + (f.dx ?? 0));
@@ -153,14 +151,10 @@ export function headerSlice(id: ObjectId, mode: HeaderMode, phase: HeaderPhase =
   };
 }
 
-/** The band's rect on the page at scroll 0, CSS px, for a viewport `vw` wide (clientWidth). */
-function bandRect(vw: number, rem: number, s: Pick<Slice, 'mode' | 'rows' | 'k'>) {
+/** The band's rect on the page at scroll 0, CSS px, for a viewport `vw` wide (clientWidth): edge to edge. */
+function bandRect(vw: number, rem: number, s: Pick<Slice, 'rows' | 'k'>) {
   const y = PAGE.topRem * rem + PAGE.linkPx + PAGE.gapRem * rem;
-  const h = s.rows * s.k;
-  if (s.mode === 'tall') return { x: 0, y, w: vw, h };
-  const gutter = (vw >= PAGE.gutterWideFromRem * rem ? PAGE.gutterWideRem : PAGE.gutterRem) * rem;
-  const w = Math.min(PAGE.wideRem * rem, vw - gutter * 2);
-  return { x: (vw - w) / 2, y, w, h };
+  return { x: 0, y, w: vw, h: s.rows * s.k };
 }
 
 /** Where the slice lands: the band, the image's top-left in it, and the object's rect, CSS px. */

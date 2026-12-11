@@ -6,6 +6,8 @@ import PixelIcon from '../components/PixelIcon.astro';
 import StageTag from '../components/StageTag.astro';
 import Contact, { type ContactVariant } from '../components/Contact.astro';
 import { site } from '../data/site';
+import { job } from '../data/job';
+import unrulyLogo from '../assets/unruly-logo.webp';
 import { getLiveData } from '../data/live';
 import { getRoomProjects, getAlsoProjects, toRoomProject, toRoomProp, projectHref, spriteOf } from '../lib/projects';
 import { smart } from '../lib/text';
@@ -71,6 +73,20 @@ const personLd = {
       )}
     </section>
 
+    <section id="job" class="hang block" aria-labelledby="job-label">
+      <h2 id="job-label" class="section-label">Full-time job</h2>
+      <div class="row job">
+        <span class="sprite"><span class="logo" aria-hidden="true" style={`--logo: url(${unrulyLogo.src})`}></span></span>
+        <h3 class="title">
+          <span class="name">{job.title} at {job.at}</span>
+        </h3>
+        <div class="one">
+          <p class="hook">{smart(job.hook)}</p>
+          {job.text.map((t) => <p>{smart(t)}</p>)}
+        </div>
+      </div>
+    </section>
+
     <section id="work" class="hang block" aria-labelledby="work-label">
       <h2 id="work-label" class="section-label">Work</h2>
       <ol class="work" role="list">
@@ -116,8 +132,6 @@ const personLd = {
 </Base>
 
 <style>
-  /* The room lane owns the room's own sizing; this only centers it and lets it go edge to edge on phones. */
-  .room-slot { width: 100%; max-width: 80rem; margin-inline: auto; }
 
   .home { padding-top: var(--s-7); }
 
@@ -164,10 +178,11 @@ const personLd = {
     transition: background-color 140ms ease, transform 140ms ease;
   }
   /* Pressed: the row gives a little under the thumb (the status tag inside goes with it). */
-  .row:active { transform: scale(0.985); background: var(--paper-deep); }
-  .row:hover { background: var(--paper-deep); color: inherit; }
+  a.row:active { transform: scale(0.985); background: var(--paper-deep); }
+  a.row:hover { background: var(--paper-deep); color: inherit; }
   .row:focus-visible { outline-offset: -2px; }
-  .sprite { grid-area: sprite; display: block; width: 48px; height: 48px; color: var(--muted); }
+  /* Every sprite stands on the same line. */
+  .sprite { grid-area: sprite; display: flex; align-items: flex-end; justify-content: center; width: 48px; height: 48px; color: var(--muted); }
   .sprite :global(svg) { transition: transform 160ms cubic-bezier(0.3, 1.6, 0.5, 1); }
   .row:hover .sprite :global(svg) { transform: translateY(-3px); }
   .title { grid-area: title; display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
@@ -177,6 +192,24 @@ const personLd = {
   .row .one { grid-area: one; color: var(--ink-soft); }
   .row :global(.go) { margin-left: auto; color: var(--muted); opacity: 0.5; transition: opacity 140ms ease, transform 160ms ease, color 140ms ease; }
   .row:hover :global(.go), .row:focus-visible :global(.go) { opacity: 1; transform: translateX(3px); color: var(--ink); }
+
+  /* The day job is laid out like a row of the list below, minus the link. */
+  .job { border-block: var(--hair) solid var(--hairline); margin-inline: 0; padding-inline: 0; border-radius: 0; }
+  .job .title { flex-wrap: wrap; row-gap: var(--s-1); font: inherit; }
+  /* Unruly's own logo, as a mask so it takes the ink color day and night. Wide and low, so it gets more room than a sprite. */
+  .job { --logo-w: min(72px, 18vw); grid-template-columns: var(--logo-w) minmax(0, 1fr); }
+  .job .sprite { width: auto; height: auto; align-self: center; justify-content: flex-start; }
+  .job .logo {
+    flex: none;
+    width: var(--logo-w);
+    aspect-ratio: 384 / 179;
+    background: var(--ink);
+    -webkit-mask: var(--logo) center / contain no-repeat;
+    mask: var(--logo) center / contain no-repeat;
+  }
+  @media (forced-colors: active) { .job .logo { background: CanvasText; } }
+  .job .one p + p { margin-top: var(--s-3); }
+  .job .hook { font-size: var(--text-lede); line-height: 1.4; color: var(--ink); text-wrap: balance; }
 
   /* Wider screens: the sprite hangs beside both lines. */
   @media (min-width: 48rem) {
@@ -188,6 +221,9 @@ const personLd = {
       padding-block: var(--s-5);
     }
     .title { min-height: 1.75rem; }
+    /* The text keeps the list's column; the logo leans a little into the gap. */
+    .job { --logo-w: 54px; grid-template-columns: 48px minmax(0, 1fr); }
+    .job .sprite { align-self: start; margin-top: 2px; }
   }
 
   /* Also made: one line each */

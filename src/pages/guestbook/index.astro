@@ -1,0 +1,115 @@
+---
+/** Ezzy's page for approving guestbook notes. Nothing on the site links here; without the password it's empty. */
+import Base from '../../layouts/Base.astro';
+---
+<Base title="Guestbook" description="Guestbook notes." noindex>
+  <div class="page desk" data-desk>
+    <h1>Guestbook</h1>
+    <form data-signin hidden>
+      <label for="pw">Password</label>
+      <div class="row">
+        <input id="pw" type="password" autocomplete="current-password" required />
+        <button type="submit" class="go">Sign in</button>
+      </div>
+    </form>
+    <p class="msg" data-msg role="status"></p>
+    <div data-lists hidden>
+      <section><h2 data-h="waiting">Waiting</h2><ul class="notes" role="list" data-list="waiting"></ul></section>
+      <section><h2 data-h="up">On the board</h2><ul class="notes" role="list" data-list="up"></ul></section>
+      <section><h2 data-h="tossed">Tossed</h2><ul class="notes" role="list" data-list="tossed"></ul></section>
+    </div>
+  </div>
+</Base>
+
+<script>
+  import { noteImage } from '../../room/guestbook';
+  import type { Note } from '../../lib/guestbook';
+
+  const desk = document.querySelector<HTMLElement>('[data-desk]')!;
+  const form = desk.querySelector<HTMLFormElement>('[data-signin]')!;
+  const lists = desk.querySelector<HTMLElement>('[data-lists]')!;
+  const msg = desk.querySelector<HTMLElement>('[data-msg]')!;
+  const titles = { waiting: 'Waiting', up: 'On the board', tossed: 'Tossed' } as const;
+  const empty = { waiting: 'Nothing new.', up: 'Nothing up yet.', tossed: '' } as const;
+  let notes: Note[] = [];
+
+  async function call(body?: object) {
+    const r = await fetch('/guestbook/admin.json', body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
+    const j = await r.json().catch(() => ({}));
+    return { status: r.status, ...j } as { status: number; error?: string; notes?: Note[] };
+  }
+  async function load() {
+    const r = await call();
+    form.hidden = r.status !== 401;
+    lists.hidden = r.status !== 200;
+    msg.textContent = r.status === 200 || r.status === 401 ? '' : (r.error ?? 'Couldn’t load the notes.');
+    if (r.notes) ((notes = r.notes), draw());
+  }
+  function draw() {
+    for (const status of ['waiting', 'up', 'tossed'] as const) {
+      const of = notes.filter((n) => n.status === status);
+      desk.querySelector(`[data-h="${status}"]`)!.textContent = of.length ? `${titles[status]} (${of.length})` : titles[status];
+      const list = desk.querySelector(`[data-list="${status}"]`)!;
+      list.closest('section')!.hidden = status === 'tossed' && !of.length;
+      list.replaceChildren(...of.map(card));
+      if (!of.length && empty[status]) list.append(Object.assign(document.createElement('li'), { className: 'none', textContent: empty[status] }));
+    }
+  }
+  function card(n: Note) {
+    const li = document.createElement('li');
+    const img = noteImage(n.px, 10);
+    img.alt = n.name ? `A drawing by ${n.name}` : 'A drawing';
+    const who = Object.assign(document.createElement('p'), { className: 'who', textContent: n.name ?? 'No name' });
+    const when = Object.assign(document.createElement('p'), {
+      className: 'when mono',
+      textContent: new Date(n.at).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' PT',
+    });
+    const acts = document.createElement('div');
+    acts.className = 'acts';
+    const add = (label: string, status: Note['status'], main = false) => {
+      const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label, className: main ? 'go' : 'quiet' });
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        const r = await call({ id: n.id, status });
+        if (r.status !== 200) ((msg.textContent = r.error ?? 'That didn’t save.'), (b.disabled = false));
+        else ((n.status = status), (msg.textContent = ''), draw());
+      });
+      acts.append(b);
+    };
+    if (n.status === 'waiting') (add('Put it up', 'up', true), add('Toss', 'tossed'));
+    else if (n.status === 'up') add('Take it down', 'tossed');
+    else add('Put it up', 'up');
+    li.append(img, who, when, acts);
+    return li;
+  }
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const input = form.querySelector('input')!;
+    const r = await call({ password: input.value });
+    if (r.status !== 200) return void (msg.textContent = r.error ?? 'That didn’t work.');
+    input.value = '';
+    void load();
+  });
+  void load();
+  document.addEventListener('visibilitychange', () => !document.hidden && !lists.hidden && void load());
+</script>
+
+<style>
+  .desk { padding-block: var(--s-7); }
+  h1 { font-size: var(--text-h1); margin-bottom: var(--s-5); }
+  h2 { font-size: var(--text-lede); margin: var(--s-6) 0 var(--s-4); }
+  label { display: block; font-weight: 600; margin-bottom: var(--s-2); }
+  .row { display: flex; gap: var(--s-3); }
+  input { flex: 1; min-width: 0; min-height: var(--tap); padding: 0 var(--s-3); font: inherit; color: inherit; background: var(--card); border: 1px solid var(--rule-deep); border-radius: 4px; }
+  .msg { min-height: 1.6em; margin-top: var(--s-3); color: var(--muted); }
+  .notes { list-style: none; padding: 0; display: grid; gap: var(--s-5); grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
+  .notes :global(li:not(.none)) { display: grid; justify-items: start; gap: var(--s-1); }
+  .notes :global(.none) { color: var(--muted); }
+  .notes :global(img) { width: 120px; height: 120px; image-rendering: pixelated; box-shadow: 2px 3px 0 var(--rule-deep); margin-bottom: var(--s-2); }
+  .notes :global(.who) { font-weight: 600; }
+  .notes :global(.when) { font-size: 0.875rem; color: var(--muted); }
+  .notes :global(.acts) { display: flex; gap: var(--s-2); margin-top: var(--s-2); }
+  .desk :global(.go), .desk :global(.quiet) { min-height: var(--tap); padding: 0 var(--s-4); font: inherit; font-size: var(--text-sm); font-weight: 600; border-radius: 4px; cursor: pointer; }
+  .desk :global(.go) { color: var(--paper); background: var(--ink); border: 1px solid var(--ink); }
+  .desk :global(.quiet) { color: var(--ink); background: none; border: 1px solid var(--rule-deep); }
+</style>

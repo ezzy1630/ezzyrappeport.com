@@ -7,7 +7,6 @@ order: 6
 stage: in-development
 since: 2026-10-04
 role: "Solo"
-status: "Unreleased 0.1.0 development build."
 stack: ["Rust", "MCP", "Python"]
 facts:
   - { label: "Engine", value: "From scratch, in Rust" }
@@ -21,6 +20,27 @@ images:
 draftBody: false
 ---
 
+## What it is
+
+Git wasn't made for ten AI agents editing the same code at once. Izu is. It's version control I wrote from scratch, where every agent gets its own copy to work in, and nothing joins the main code until it's been tested together with everything already there.
+
+## Two good changes can still break main
+
 When many agents edit one repository at the same time, Git leaves the hard parts to you: worktrees to set up, stashes to remember, and tests that ran on each branch but never on the code that actually lands. Two changes can each pass and still break main once they're merged.
 
-Izu is a version-control engine written from scratch in Rust, built so that parallel work is the normal case. Every agent gets a private workspace, unfinished work is saved as checkpoints instead of throwaway commits, and a change lands only after its checks pass on the exact merged result. A stale, missing or failed check blocks it. The command line, a typed JSON API and an MCP server all drive the same engine, and Git import and publishing are there when you need them.
+## Nothing lands unchecked
+
+In Izu, parallel work is the normal case. Unfinished work is saved as checkpoints instead of throwaway commits, and a change lands only after its checks pass on the exact merged result. A stale, missing or failed check blocks it.
+
+<!-- image 1 -->
+
+## What changes from Git
+
+| | With Git | With Izu |
+| --- | --- | --- |
+| Working in parallel | A worktree per agent, set up by hand | Every agent gets a private workspace |
+| Unfinished work | Stash it or commit it | Saved as a checkpoint |
+| Before merging | Tests ran on the branch | Checks run on the merged result |
+| Reworking a change | It becomes a new commit | It stays the same change |
+
+The command line, a typed JSON API and an MCP server all drive the same engine, and Git import and publishing are there when you need them.

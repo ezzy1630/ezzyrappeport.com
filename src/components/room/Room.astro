@@ -10,7 +10,10 @@ import { LAYOUTS, SWITCH, screenRect, type ObjectId } from '../../room/scene';
 import { OBJECT_IDS } from '../../room/sprites/index';
 import { posterDataURI, presentSprites } from '../../room/poster';
 import { site } from '../../data/site';
+import { BOARD } from '../../room/board';
 import PixelIcon from '../PixelIcon.astro';
+import SoundButton from '../SoundButton.astro';
+import Guestbook from './Guestbook.astro';
 
 interface Props {
   projects: RoomProject[];
@@ -25,8 +28,10 @@ for (const p of projects)
 const presentNow = presentSprites(known);
 const wide = LAYOUTS.wide;
 const tall = LAYOUTS.tall;
-const posterWide = posterDataURI('wide', presentNow);
-const posterTall = posterDataURI('tall', presentNow);
+/** Columns of room drawn past each side of the wide layout, so it reaches the edges of a big screen. */
+const MARGIN = 128, MARGIN_TALL = 48;
+const posterWide = posterDataURI('wide', presentNow, { margin: MARGIN });
+const posterTall = posterDataURI('tall', presentNow, { margin: MARGIN_TALL });
 
 // Room-tier objects in reading order, then props.
 const ordered = [...known].sort((a, b) => Number(a.tier === 'also') - Number(b.tier === 'also'));
@@ -62,18 +67,36 @@ const tagVars = (r: readonly number[], drop: number, p: 'w' | 't') => `--${p}px:
 const screenVars = [rectVars(screenRect(wide), screenRect(tall)), tagVars(screenRect(wide), 5, 'w'), tagVars(screenRect(tall), 5, 't')].join(';');
 // The pendant's shade and bulb (scene.ts draws its 17-wide shade 8px left of the cord); the tall room hides it.
 const pendantVars = rectVars([wide.lamp[0] - 6, 14, 13, 14], [0, 0, 0, 0]);
+const boardRect = (L: typeof wide) => [...L.board, BOARD.w, BOARD.h];
+const boardVars = [rectVars(boardRect(wide), boardRect(tall)), `--wpx:${wide.board[0] + 15};--wpy:${wide.board[1] + BOARD.h};--wd:3;--tpx:${tall.board[0] + 13};--tpy:${tall.board[1] + BOARD.h};--td:3`].join(';');
+// Ezzy's tag hangs from the edge of the desk in front of him.
+const ezzyTagVars = `--wpx:${wide.ezzy[0] + 15};--wpy:${wide.deskY + 5};--wd:4;--tpx:${tall.ezzy[0] + 27};--tpy:${tall.deskY + 5};--td:4`;
 const names = known.filter((p) => p.tier !== 'also').map((p) => p.name);
 const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room with a window onto the Santa Cruz coast. Around him: ${names.join(', ')}.`;
 ---
 
 <section class="room" data-room aria-label="Ezzy's desk. Each object is a project." data-config={JSON.stringify(config)}>
-  <div class="room-stage" data-stage>
+  <div class="room-stage lip" data-stage>
     <script is:inline>
       // Before first paint: at night, hide the day poster so it doesn't flash before the canvas draws.
       (function () {
         var r = document.currentScript.closest('[data-room]');
         r.setAttribute('data-js', '');
         var theme = window.siteTheme;
+        // The first visit of a session opens on an empty desk that fills up (playIntro in src/room/runtime.ts).
+        // Not for reduced motion, a link to a part of the page, or coming back from one of the site's pages.
+        try {
+          var nav = performance.getEntriesByType('navigation')[0];
+          if (!sessionStorage.getItem('room-intro') && nav && nav.type === 'navigate' && !location.hash && !document.hidden &&
+              !matchMedia('(prefers-reduced-motion: reduce)').matches && document.referrer.indexOf(location.origin + '/') !== 0) {
+            r.setAttribute('data-intro', '');
+            var s = parseInt(getComputedStyle(r).getPropertyValue('--s')) || 3;
+            var big = innerWidth >= 640 && innerWidth > innerHeight ? Math.max(1, innerWidth / (256 * s), innerHeight / (144 * s)) : 1;
+            r.style.setProperty('--intro', String(Math.min(2.4, big)));
+            setTimeout(function () { if (!r.hasAttribute('data-live')) r.removeAttribute('data-intro'); }, 3000);
+          }
+          sessionStorage.setItem('room-intro', '1');
+        } catch (e) {}
         // The room's zoom-out on the way back needs to know if this load was revealed before it mounted.
         addEventListener('pagereveal', function () { r.setAttribute('data-revealed', ''); }, { once: true });
         // Dark like the runtime decides it (lampLit in src/room/scene.ts): night, dusk (the sun under 8° after
@@ -92,8 +115,8 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
     </script>
     <canvas class="room-canvas" data-canvas aria-hidden="true"></canvas>
     <div class="room-core" data-core>
-      <img class="room-poster room-poster--wide" src={posterWide} width={wide.w} height={wide.h} alt={alt} decoding="async" />
-      <img class="room-poster room-poster--tall" src={posterTall} width={tall.w} height={tall.h} alt={alt} decoding="async" />
+      <img class="room-poster room-poster--wide" src={posterWide} width={wide.w + MARGIN * 2} height={wide.h} alt={alt} decoding="async" />
+      <img class="room-poster room-poster--tall" src={posterTall} width={tall.w + MARGIN_TALL * 2} height={tall.h} alt={alt} decoding="async" />
       <div
         class="room-ezzy room-window"
         data-window
@@ -105,13 +128,18 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
         class="room-ezzy"
         data-ezzy
         aria-hidden="true"
-        style={`--wx:${wide.ezzy[0] - 3};--wy:${wide.ezzy[1] - 20};--ww:24;--wh:49;--tx:${tall.ezzy[0] - 3};--ty:${tall.ezzy[1] - 20};--tw:24;--th:49`}
+        style={`--wx:${wide.ezzy[0] - 3};--wy:${wide.ezzy[1] - 20};--ww:24;--wh:49;--tx:${tall.ezzy[0] - 3};--ty:${tall.ezzy[1] - 20};--tw:24;--th:49;${ezzyTagVars}`}
       >
+        <span class="room-tag" data-ezzy-tag hidden style="--swing:-1deg"><span class="room-tag-label"></span></span>
       </div>
       <!-- The Mac's screen: tap it and it cycles through the last few public commits. -->
       <div class="room-ezzy room-imac" data-imac aria-hidden="true" style={screenVars}>
         {commit && <span class="room-tag" style="--swing:1.5deg"><span class="room-tag-label">Latest commit</span></span>}
       </div>
+      <!-- The corkboard: the guestbook. -->
+      <button type="button" class="room-ezzy room-board" data-board style={boardVars} aria-haspopup="dialog" aria-label="Guestbook">
+        <span class="room-tag" style="--swing:1.2deg"><span class="room-tag-label">Guestbook</span></span>
+      </button>
       <!-- The wall switch: day paper or the night desk, for the whole site. -->
       <button type="button" class="room-ezzy room-switch" data-switch style={switchVars} aria-pressed="false" aria-label="Lamp: night mode"></button>
       <!-- The pendant lamp over the desk does the same (wide room only; the tall room has no pendant). It
@@ -150,6 +178,7 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
         <span class="room-tag"><span class="room-tag-label" data-window-note-text></span></span>
       </p>
     </div>
+    <SoundButton class="room-sound" />
     <p class="room-hint" aria-hidden="true">Tap anything in the room</p>
     <div class="room-card" data-card hidden>
       <div class="room-card-head">
@@ -161,6 +190,8 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
       <a class="room-card-about" data-card-about href="#" hidden></a>
     </div>
   </div>
+
+  <p class="room-intro-date" data-intro-date aria-hidden="true"></p>
 
   <div class="room-time" data-timeline>
     <div class="room-time-head">
@@ -192,6 +223,7 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
     )
   }
 </section>
+<Guestbook />
 
 <script>
   import { mountRoom, type RoomConfig } from '../../room/runtime';
@@ -243,25 +275,14 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
 
   .room-stage {
     position: relative;
-    width: calc(var(--W) * var(--s) * 1px);
-    max-width: 100%;
     height: calc(var(--H) * var(--s) * 1px);
-    margin: 0 auto;
+    background: linear-gradient(#f0e2c8 0 calc(var(--floor) * var(--s) * 1px), #c7864f 0);
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
     user-select: none;
     -webkit-user-select: none;
   }
-  @media (max-width: 639px) {
-    .room-stage {
-      /* Full bleed on phones; the canvas extends the walls to the edges. */
-      width: 100vw;
-      max-width: none;
-      margin-left: calc(50% - 50vw);
-      background: linear-gradient(#f0e2c8 0 calc(var(--floor) * var(--s) * 1px), #c7864f 0);
-    }
-    .room[data-dark] .room-stage { background: #3e3e5a; }
-  }
+  .room[data-dark] .room-stage { background: #3e3e5a; }
 
   .room-canvas {
     position: absolute;
@@ -288,7 +309,8 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
     image-rendering: pixelated;
     image-rendering: crisp-edges;
   }
-  .room-poster--tall { display: none; }
+  .room-poster--wide { width: calc((var(--W) + 256) * var(--s) * 1px); max-width: none; margin-left: calc(-128 * var(--s) * 1px); }
+  .room-poster--tall { display: none; width: calc((var(--W) + 96) * var(--s) * 1px); max-width: none; margin-left: calc(-48 * var(--s) * 1px); }
   @media (max-width: 639px) {
     .room-poster--wide { display: none; }
     .room-poster--tall { display: block; }
@@ -333,6 +355,55 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
   }
   .room-ezzy { display: none; cursor: default; }
   .room[data-live] .room-ezzy { display: block; }
+  .room-tag[hidden] { display: none; }
+  .room-board { padding: 0; border: 0; background: none; text-align: left; }
+  .room[data-live] .room-board { display: none; }
+  .room[data-live] .room-board[data-open] { display: block; cursor: pointer; }
+  .room-board:focus-visible { outline: 2px dashed var(--ink); outline-offset: 3px; border-radius: 3px; }
+  .room-board:hover .room-tag-label { background: #fff4cf; border-color: #c9a85a; }
+  .room :global(.room-sound) { position: absolute; right: max(2px, calc(50% - 40rem)); bottom: 2px; z-index: 1; color: #fdf8ee; }
+  .room :global(.room-sound svg) { filter: drop-shadow(0 1px 0 rgb(43 33 48 / 0.75)) drop-shadow(1px 0 0 rgb(43 33 48 / 0.75)) drop-shadow(-1px 0 0 rgb(43 33 48 / 0.75)) drop-shadow(0 -1px 0 rgb(43 33 48 / 0.75)); }
+
+  /* The first visit: close up on an empty desk, which fills, then the camera eases back (playIntro in runtime.ts). */
+  .room-intro-date { display: none; }
+  .room[data-intro] { z-index: 40; overflow-x: visible; }
+  .room[data-intro] .room-stage { transform: scale(var(--intro, 1)); transform-origin: 50% 0; }
+  .room[data-intro] .room-poster { visibility: hidden; }
+  .room[data-intro] :global(.room-sound),
+  .room[data-intro] .room-hint { opacity: 0; }
+  .room[data-intro] .room-time { opacity: 0; }
+  :global(html:has(.room[data-intro])) { overflow-x: clip; }
+  .room[data-settling] .room-stage { transform: none; transition: transform 0.64s cubic-bezier(0.35, 0, 0.15, 1); }
+  .room[data-settling][data-hurry] .room-stage { transition-duration: 0.28s; }
+  .room[data-settling] .room-time { opacity: 1; transition: opacity 0.4s ease 0.2s; }
+  .room[data-intro] .room-intro-date {
+    display: block;
+    position: fixed;
+    z-index: 41;
+    left: 50%;
+    bottom: calc(5svh + env(safe-area-inset-bottom, 0px));
+    margin: 0;
+    padding: 8px 16px;
+    transform: translateX(-50%) rotate(-1.5deg);
+    font-family: var(--mono);
+    font-size: 20px;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+    color: var(--slip-ink);
+    background: #fdf8ee;
+    border: 1px solid #d8cbb3;
+    border-radius: 3px;
+    box-shadow: 0 1px 0 #d8cbb3, 2px 4px 0 rgb(36 33 43 / 0.18);
+  }
+  @media (max-width: 639px) {
+    .room[data-intro] .room-intro-date { position: absolute; bottom: auto; top: calc((var(--H) - 26) * var(--s) * 1px); font-size: 17px; }
+  }
+  .room[data-intro] .room-intro-date:empty { display: none; }
+  .room[data-settling] .room-intro-date { opacity: 0; transition: opacity 0.25s; }
+
+  /* Tapped, the wind tunnel's car can be dragged with a finger. */
+  .room-obj[data-id='kutta'][data-on] { touch-action: none; cursor: grab; }
   .room-obj[data-gone] { visibility: hidden; pointer-events: none; }
   .room-obj:focus { outline: none; }
   .room-obj:focus-visible::after {
@@ -459,10 +530,11 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
     border-radius: 4px;
     box-shadow: 0 1px 0 #d8cbb3, 0 10px 24px -12px rgba(36, 33, 43, 0.35);
     pointer-events: none;
-    animation: room-card-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: opacity 0.16s ease, translate 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), display 0.22s allow-discrete;
   }
   .room-card[data-pinned] { pointer-events: auto; }
-  .room-card[hidden] { display: none; }
+  .room-card[hidden] { display: none; opacity: 0; translate: 0 4px; pointer-events: none; }
+  @starting-style { .room-card:not([hidden]) { opacity: 0; translate: 0 8px; } }
   .room-card-head {
     display: flex;
     align-items: center;
@@ -612,18 +684,13 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
     opacity: 0;
     transition: opacity 0.12s ease-out;
   }
-  @keyframes room-card-in {
-    from { opacity: 0; transform: translateY(6px); }
-    to { opacity: 1; transform: none; }
-  }
-
   /* Desk over time. */
   .room-time {
     display: none;
     box-sizing: border-box;
     width: calc(var(--W) * var(--s) * 1px);
     max-width: 100%;
-    margin: 10px auto 0;
+    margin: calc(10px + var(--lip) * 4) auto 0;
     font-size: 14px;
     color: var(--muted);
   }
@@ -830,7 +897,6 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .room-card { animation: none; }
     .room-tag-label { transition: none; }
   }
 </style>

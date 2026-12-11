@@ -4,6 +4,7 @@
  * Built from the same approved strings the pages use, so they can't drift from them.
  */
 import { site } from '../data/site';
+import { job } from '../data/job';
 import { getAlsoProjects, getRoomProjects, projectHref, type Project } from './projects';
 import { STAGE_LABEL } from './stage';
 import { monthYear } from './text';
@@ -22,6 +23,11 @@ export async function siteMarkdown(): Promise<string> {
     `- Email: ${site.contact.email}`,
     ...site.links.map((l) => `- ${l.label}: ${l.href}`),
     '',
+    '## Full-time job',
+    '',
+    `${job.title} at ${job.at}, since ${job.since}`,
+    '',
+    ...[job.hook, ...job.text].flatMap((t) => [t, '']),
     '## Work',
     '',
     ...work.map((p) => `- [${p.data.name}](${abs(projectHref(p))}): ${p.data.oneLiner}`),
@@ -48,7 +54,7 @@ export function projectMarkdown(p: Project): string {
     ...(d.status ? ['', d.status] : []),
     ...(d.facts.length ? ['', ...d.facts.map((f) => `- ${f.label}: ${f.value}`)] : []),
     ...(d.stack.length ? ['', `Built with: ${d.stack.join(', ')}`] : []),
-    ...(p.body?.trim() ? ['', p.body.trim()] : []),
+    ...(p.body?.trim() ? ['', p.body.replace(/<!--.*?-->\s*/gs, '').trim()] : []),
     ...(d.images.some((i) => i.caption)
       ? ['', '## Images', '', ...d.images.filter((i) => i.caption).map((i) => `- ${i.caption}`)]
       : []),

@@ -1,0 +1,20 @@
+---
+/** Izu's page opens on main as a train, with agents building cars for it (src/toys/izu.ts). */
+---
+<div class="toy" data-toy-izu>
+  <div class="view lip" data-view><canvas data-picture aria-hidden="true"></canvas></div>
+  <div class="panel">
+    <p class="say" data-say>Each car is checked against main before it couples.</p>
+    <p class="mono tally wide" data-tally></p>
+    <button type="button" class="flip" role="switch" aria-checked="true" data-flip><span class="word">With Izu</span><i></i></button>
+  </div>
+</div>
+
+<script>
+  import { mountIzu } from '../../toys/izu';
+  document.querySelectorAll<HTMLElement>('[data-toy-izu]').forEach((el) => mountIzu(el));
+</script>
+
+<style>
+  .view { background: #a9d8e8; }
+</style>

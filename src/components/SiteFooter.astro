@@ -124,9 +124,9 @@ const place = site.location.label.split(',')[0];
     min-height: var(--tap);
   }
 
-  .commit { display: grid; gap: 2px; max-width: 34rem; line-height: 1.45; }
+  .commit { display: grid; gap: 2px; line-height: 1.45; }
   .commit-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--s-4); }
-  .commit-body { display: grid; gap: 2px; }
+  .commit-body { display: grid; gap: 2px; max-width: 34rem; }
   .commit-label { color: var(--muted); }
   .commit-meta { font-size: 0.875rem; }
   /* The desk's clock: a quiet pixel dot, sun-gold by day and moonlit at night, breathing slowly. */

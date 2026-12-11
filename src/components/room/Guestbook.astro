@@ -1,0 +1,90 @@
+---
+/** The guestbook (src/room/guestbook.ts): opens from the corkboard in the room. */
+import PixelIcon from '../PixelIcon.astro';
+---
+<dialog class="guestbook" data-guestbook aria-labelledby="guestbook-title">
+  <div class="inside">
+    <header>
+      <h2 id="guestbook-title">Guestbook</h2>
+      <button type="button" class="close" data-close aria-label="Close"><PixelIcon name="close" /></button>
+    </header>
+    <p class="lead">Draw me something for the board. I look at each one before it goes up.</p>
+    <div class="cols">
+      <div class="draw">
+        <canvas data-draw tabindex="0" role="img" aria-label="Drawing grid, 12 by 12. Arrow keys move, space colors a square."></canvas>
+        <div class="inks" data-inks role="group" aria-label="Colors"></div>
+        <div class="tools">
+          <button type="button" data-undo>Undo</button>
+          <button type="button" data-clear>Clear</button>
+          <input type="text" data-name maxlength="16" placeholder="Name, if you like" aria-label="Your name, if you like" autocomplete="off" />
+        </div>
+        <button type="button" class="send" data-send>Pin it up</button>
+        <p class="msg" data-msg role="status"></p>
+      </div>
+      <div class="up">
+        <h3>On the board</h3>
+        <p class="none" data-none hidden>Nobody yet. You’d be the first.</p>
+        <ul class="wall" data-wall role="list"></ul>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<style>
+  .guestbook {
+    width: min(46rem, 100vw);
+    max-width: none;
+    max-height: 100dvh;
+    margin: auto;
+    padding: 0;
+    color: var(--ink);
+    background: var(--paper);
+    border: 1px solid var(--rule-deep);
+    border-radius: 6px;
+    box-shadow: 0 18px 50px -20px rgb(0 0 0 / 0.5);
+    overscroll-behavior: contain;
+  }
+  /* Up from the board, and back down the same way. */
+  .guestbook { opacity: 0; transform: translateY(14px); transition: opacity 0.2s ease, transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), display 0.3s allow-discrete, overlay 0.3s allow-discrete; }
+  .guestbook[open] { opacity: 1; transform: none; }
+  .guestbook::backdrop { background: rgb(36 33 43 / 0.45); opacity: 0; transition: opacity 0.3s ease, display 0.3s allow-discrete, overlay 0.3s allow-discrete; }
+  .guestbook[open]::backdrop { opacity: 1; }
+  @starting-style {
+    .guestbook[open] { opacity: 0; transform: translateY(14px); }
+    .guestbook[open]::backdrop { opacity: 0; }
+  }
+  .inside { padding: var(--s-4) var(--s-5) var(--s-5); }
+  header { display: flex; align-items: center; justify-content: space-between; }
+  h2 { font-size: 1.5rem; }
+  h3 { font-size: var(--text-base); margin-bottom: var(--s-3); }
+  .close { width: var(--tap); height: var(--tap); margin-right: -0.75rem; display: grid; place-items: center; border: 0; background: none; color: var(--ink); cursor: pointer; }
+  .lead { color: var(--ink-soft); margin-bottom: var(--s-4); }
+  .cols { display: grid; gap: var(--s-6); grid-template-columns: 20rem minmax(0, 1fr); }
+  .draw { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); align-content: start; }
+  canvas { width: 100%; aspect-ratio: 1; touch-action: none; cursor: crosshair; image-rendering: pixelated; box-shadow: 3px 4px 0 var(--rule-deep); }
+  .inks { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px 0; }
+  .inks :global(.ink) { min-height: var(--tap); padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; -webkit-tap-highlight-color: transparent; }
+  .inks :global(.ink)::before { content: ''; width: 30px; height: 30px; background: var(--ink-color); border: 2px solid rgb(36 33 43 / 0.25); border-radius: 3px; transition: transform 160ms cubic-bezier(0.3, 1.6, 0.5, 1), box-shadow 120ms ease; }
+  .inks :global(.ink:hover)::before, .inks :global(.ink[aria-pressed='true'])::before { transform: scale(1.1); }
+  .inks :global(.ink[aria-pressed='true'])::before { border-color: var(--paper); box-shadow: 0 0 0 2px var(--ink); }
+  .inks :global(.ink[data-eraser])::before { background: linear-gradient(to top right, transparent 46%, #d9573f 46% 54%, transparent 54%), var(--ink-color); }
+  .tools { display: flex; gap: var(--s-2); }
+  .tools button, .tools input { min-height: var(--tap); font: inherit; font-size: 1rem; color: var(--ink); background: none; border: 1px solid var(--rule-deep); border-radius: 4px; padding: 0 var(--s-3); }
+  .tools button { cursor: pointer; font-size: var(--text-sm); }
+  .tools button:disabled { opacity: 0.45; cursor: default; }
+  .tools input { flex: 1; min-width: 0; background: var(--card); }
+  .send { min-height: 48px; font: inherit; font-weight: 600; color: var(--paper); background: var(--ink); border: 0; border-radius: 4px; cursor: pointer; }
+  .send:disabled { opacity: 0.4; cursor: default; }
+  .msg { min-height: 1.5em; font-size: var(--text-sm); color: var(--ink-soft); }
+  .none { color: var(--muted); }
+  .wall { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: var(--s-4) var(--s-3); }
+  .wall :global(li) { display: grid; gap: 4px; justify-items: start; min-width: 0; }
+  .wall :global(img) { image-rendering: pixelated; box-shadow: 2px 2px 0 var(--rule-deep); }
+  .wall :global(span) { font-size: 0.875rem; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (max-width: 47.99rem) {
+    .guestbook { width: 100vw; border-inline: 0; border-radius: 0; margin: 0; min-height: 100dvh; }
+    .inside { padding: var(--s-2) var(--gutter) var(--s-6); }
+    .cols { grid-template-columns: minmax(0, 1fr); }
+    .draw { max-width: 24rem; width: 100%; margin-inline: auto; }
+  }
+</style>

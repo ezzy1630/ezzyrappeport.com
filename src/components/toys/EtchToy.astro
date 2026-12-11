@@ -1,0 +1,20 @@
+---
+/** Etch's page opens on its tournament: three chips, tested until one is left (src/toys/etch.ts). */
+---
+<div class="toy" data-toy-etch>
+  <div class="view lip" data-view><canvas data-picture aria-hidden="true"></canvas></div>
+  <div class="panel">
+    <button type="button" class="poke spare" data-poke>Slip in a bug</button>
+    <p class="say" data-say>Tap a chip to slip a bug in.</p>
+    <p class="mono tally wide" data-tally></p>
+  </div>
+</div>
+
+<script>
+  import { mountEtch } from '../../toys/etch';
+  document.querySelectorAll<HTMLElement>('[data-toy-etch]').forEach((el) => mountEtch(el));
+</script>
+
+<style>
+  .view { background: #2f5a41; }
+</style>

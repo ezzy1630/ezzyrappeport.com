@@ -6,6 +6,8 @@ import { Pix, type Sprite } from './gfx.ts';
 import { C, LIGHT, glowStrength, type Phase } from './palette.ts';
 import { text, wrap } from './font.ts';
 import { PHASE_SUN, type Sun, type Weather } from './sky.ts';
+import { drawBoard, STICKY_AT } from './board.ts';
+import { SECTION, type TunnelView } from './tunnel.ts';
 import * as E from './sprites/ezzy.ts';
 import * as O from './sprites/objects.ts';
 import * as F from './sprites/furniture.ts';
@@ -50,6 +52,8 @@ export interface Layout {
   /** The wall light switch: flips the whole site between day paper and the night desk. */
   lightSwitch: Pt;
   window: Rect;
+  /** The corkboard (the guestbook): its top-left corner. */
+  board: Pt;
   spots: Partial<Record<ObjectId, Spot>>;
   furniture(p: Pix, ox: number, st: SceneState): void;
   /** Where the room pins the selection card (top edge, core y). */
@@ -98,6 +102,15 @@ export interface SceneState {
   hop?: { id: ObjectId; t0: number };
   /** When the Mac's screen last switched commits: it blanks for a beat, then types the new one. */
   screenBlink?: number;
+  /** The wind tunnel, running (the browser only; pictures draw calm lines instead). */
+  tunnel?: TunnelView;
+  /** The newest approved guestbook notes, once the guestbook is known to be open; `boardOn` while it's pointed at. */
+  notes?: readonly Uint8Array[];
+  boardOn?: boolean;
+  /** Nodded off at the desk (the small hours, with nothing going on). */
+  doze?: boolean;
+  /** Something of his just landed on GitHub: he cheers and the Mac says so. */
+  cheer?: { t0: number; word: string };
   /** The lamp is out for a beat: the flicker as it comes on from the wall switch. */
   lampOff?: boolean;
 }
@@ -116,6 +129,10 @@ export function lampOn(st: SceneState): boolean {
 function sunsetRim(st: SceneState): boolean {
   return st.sun.az > 180 && st.sun.el > -1 && st.sun.el < 8 && (!st.weather || st.weather === 'clear');
 }
+
+/** How long he cheers, ms. */
+export const CHEER_MS = 3200;
+const cheering = (st: SceneState) => !!st.cheer && !st.still && st.t - st.cheer.t0 < CHEER_MS;
 
 /** The wall switch's size, art px. */
 export const SWITCH = { w: 5, h: 8 } as const;
@@ -194,18 +211,20 @@ function room(p: Pix, floor: number, vx: number, depth = p.h - floor) {
   p.hline(0, floor - 1, p.w, C.P);
   p.rect(0, floor, p.w, p.h - floor, C.o);
   p.hline(0, floor, p.w, C.O);
+  const n = Math.ceil(p.w / 9);
   for (let y = floor + 1; y < p.h; y++) {
     const d = (y - floor) / depth;
     const spread = 9 + d * 7;
     // Seams fan out from a point above the back wall, so the floor recedes.
-    for (let i = -24; i <= 24; i++) {
-      const x = Math.round(vx + i * spread);
-      if (x >= 0 && x < p.w) p.px(x, y, C.O);
+    for (let i = -n; i <= n; i++) {
+      // As far over as the next row down starts, so the ones that lean a long way stay unbroken.
+      const x = Math.round(vx + i * spread), x2 = Math.round(vx + i * (spread + 7 / depth));
+      p.hline(Math.min(x, x2 + 1), y, Math.max(1, Math.abs(x2 - x)), C.O);
     }
     // Staggered plank ends.
     const row = Math.floor((y - floor) / 9);
     if ((y - floor) % 9 === 0) {
-      for (let i = -24; i <= 24; i++) {
+      for (let i = -n; i <= n; i++) {
         if ((i + row) % 3 !== 0) continue;
         const x = Math.round(vx + i * spread);
         const len = Math.round(spread);
@@ -215,7 +234,7 @@ function room(p: Pix, floor: number, vx: number, depth = p.h - floor) {
   }
 }
 
-function desk(p: Pix, x0: number, x1: number, y: number, floor: number) {
+export function desk(p: Pix, x0: number, x1: number, y: number, floor: number) {
   const w = x1 - x0;
   p.hline(x0, y - 1, w, k);
   p.hline(x0, y, w, C.q);
@@ -232,7 +251,46 @@ function desk(p: Pix, x0: number, x1: number, y: number, floor: number) {
   }
 }
 
-function rug(p: Pix, cx: number, y0: number, y1: number, halfTop: number) {
+function door(p: Pix, x: number, y: number, floor: number) {
+  const w = 34, h = floor - y;
+  p.rect(x - 3, y - 3, w + 6, h + 3, k);
+  p.rect(x - 2, y - 2, w + 4, h + 2, C.p);
+  p.vline(x + w + 1, y - 2, h + 2, C.P);
+  p.rect(x, y, w, h, k);
+  p.rect(x + 1, y + 1, w - 2, h - 1, C.o);
+  p.hline(x + 1, y + 1, w - 2, C.q);
+  p.vline(x + w - 2, y + 2, h - 2, C.O);
+  for (const [py, ph] of [[6, 26], [38, 30]]) {
+    p.rect(x + 6, y + py, w - 12, ph, C.O);
+    p.rect(x + 7, y + py + 1, w - 13, ph - 1, C.q);
+    p.rect(x + 7, y + py + 1, w - 14, ph - 2, C.o);
+  }
+  p.rect(x + 3, y + 35, 4, 4, k);
+  p.rect(x + 4, y + 36, 2, 2, C.y);
+}
+function bookcase(p: Pix, x: number, y: number, bottom: number) {
+  const w = 38, h = bottom - y, rows = 4, rh = Math.floor((h - 3) / rows);
+  p.rect(x, y, w, h, k);
+  p.rect(x + 1, y + 1, w - 2, h - 2, C.o);
+  p.hline(x + 1, y + 1, w - 2, C.q);
+  p.vline(x + w - 2, y + 2, h - 3, C.O);
+  for (let r = 0; r < rows; r++) {
+    const top = y + 4 + r * rh, deep = rh - 4;
+    p.rect(x + 3, top, w - 6, deep, k);
+    p.rect(x + 4, top, w - 8, deep, C.n);
+    // Books: one leans, one lies down, and there's room for more.
+    let bx = x + 5;
+    for (let i = 0; bx < x + w - 9 - ((r * 5) % 11); i++) {
+      const q = (i * 7 + r * 5) % 6, bw = 3 + (q % 3), bh = deep - 3 - ((i * 3 + r) % 4);
+      p.rect(bx, top + deep - bh, bw, bh, k);
+      p.rect(bx, top + deep - bh, bw - 1, bh, [C.r, C.G, C.B, C.P, C.y, C.D][q]);
+      p.hline(bx, top + deep - bh + 3, bw - 1, [C.y, C.g, C.b, C.o, C.Y, C.B][q]);
+      bx += bw;
+    }
+  }
+}
+
+export function rug(p: Pix, cx: number, y0: number, y1: number, halfTop: number) {
   for (let y = y0; y < y1; y++) {
     const half = halfTop + Math.round((y - y0) * 0.45);
     for (let x = cx - half; x <= cx + half; x++) {
@@ -246,7 +304,7 @@ function rug(p: Pix, cx: number, y0: number, y1: number, halfTop: number) {
 
 /* ------------------------------------------------------------------ window */
 
-function drawWindow(p: Pix, x: number, y: number, w: number, h: number, st: SceneState) {
+export function drawWindow(p: Pix, x: number, y: number, w: number, h: number, st: SceneState) {
   outlineRect(p, x, y, w, h, C.p);
   p.vline(x + w - 2, y + 1, h - 2, C.P);
   p.hline(x + 1, y + h - 2, w - 2, C.P);
@@ -478,9 +536,19 @@ const DRAW: Record<ObjectId, Draw> = {
     }
   },
   monkeyclaw(p, s, st, on, since, x, y) {
-    p.blit(O.TROPHY, x, y);
     const [jx, jy] = second(s, x, y) ?? [x + 20, y + 12];
     p.blit(O.JETSON, jx, jy);
+    if (on && !st.still) {
+      // Pointed at, the monkey comes up from under its trophy and hoists it.
+      const f = Math.min(1, since / 320);
+      const up = since < 320 ? Math.round(O.MONKEY.h * (1 + 2.2 * (f - 1) ** 3 + 1.2 * (f - 1) ** 2)) : O.MONKEY.h - (Math.floor(since / 260) % 2);
+      const sill = y + O.TROPHY.h;
+      const m = blink(since, 260) ? O.MONKEY : O.MONKEY_2;
+      for (let j = 0; j < Math.min(m.h, up); j++)
+        for (let i = 0; i < m.w; i++) p.px(x + 1 + i, sill - up + j, m.d[j * m.w + i]);
+      y -= up;
+    }
+    p.blit(O.TROPHY, x, y);
     // A glint sweeps the cup: on hover, and once in a while on its own.
     const period = on ? 1300 : 7000;
     const ph = st.still ? (on ? 0.45 : -1) : ((on ? since : st.t) % period) / 600;
@@ -518,11 +586,16 @@ const DRAW: Record<ObjectId, Draw> = {
   kutta(p, s, st, on, since, x, y) {
     // Test section: a pale blue field behind the glass.
     p.rect(x + 9, y + 2, 34, 13, C.b);
+    const T = st.tunnel;
+    if (T) {
+      const [sx, sy, sw, sh] = SECTION;
+      for (let j = 0; j < sh; j++) for (let i = 0; i < sw; i++) p.px(x + sx + i, y + sy + j, T.px[j * sw + i]);
+    }
     // Calm streamlines over the car.
     const speed = on ? 0.06 : 0.012;
     const tt = st.still ? 0 : st.t;
     const lanes = [3, 6, 9, 12];
-    for (const [li, ly] of lanes.entries()) {
+    if (!T) for (const [li, ly] of lanes.entries()) {
       for (let xx = 0; xx < 34; xx++) {
         const cx = xx - 21;
         const bump = Math.round(Math.max(0, 1 - (cx * cx) / 70) * (ly >= 9 ? -3 : ly >= 6 ? -2 : -1));
@@ -531,6 +604,7 @@ const DRAW: Record<ObjectId, Draw> = {
         if (solid && (li !== 3 || cx < -7 || cx > 8)) p.px(x + 9 + xx, y + ly + bump, C.p);
       }
     }
+    p.blit(O.CAR, x + O.CAR_AT[0] + (T?.x ?? 0), y + O.CAR_AT[1] + (T?.y ?? 0));
     p.blit(O.TUNNEL, x, y);
     // Fan blades turn.
     const f = st.still ? 0 : Math.floor(st.t / (on ? 60 : 240)) % 2;
@@ -581,21 +655,14 @@ const DRAW: Record<ObjectId, Draw> = {
     }
   },
   argyph(p, s, st, on, since, x, y) {
-    p.blit(O.CORKBOARD, x, y);
-    // The terminal sticky's cursor.
+    // Pointed at, it lifts off the cork a little.
+    const lift = on ? 1 : 0;
+    p.rect(x + 1, y + 1, 12, 12, C.n);
+    p.blit(O.STICKY, x, y - lift);
+    p.px(x + 5, y - lift, C.r);
+    p.px(x + 6, y - lift, C.r);
     const cur = st.still || blink(on ? since : st.t, on ? 260 : 700);
-    p.hline(x + 24, y + 8, 3, cur ? C.E : C.k);
-    if (on) {
-      // The top-left card lifts off the board a little.
-      const lift = st.still ? 1 : Math.round((Math.sin(since / 140) + 1) / 2 + 0.3);
-      if (lift) {
-        p.rect(x + 4, y + 3, 11, 9, C.k);
-        p.rect(x + 5, y + 2, 9, 1, k);
-        for (let j = 0; j < 7; j++) p.hline(x + 5, y + 3 + j, 9, j % 2 ? C.P : C.p);
-        p.px(x + 9, y + 3, C.r);
-        p.hline(x + 5, y + 11, 10, C.O);
-      }
-    }
+    if (cur) p.hline(x + 6, y + 4 - lift, 3, C.E);
   },
   flowe(p, s, st, on, since, x, y) {
     // It buzzes and wakes: FlowE's white swirl on black.
@@ -663,17 +730,18 @@ function drawEzzy(p: Pix, L: Layout, st: SceneState, ox: number) {
   // (x, y) is the top of his collar; the seat is 13 rows lower. The head goes down first so the collar
   // covers the neck. Heads are anchored by the bottom of the neck, which shows in the collar's opening.
   const [x0, y0] = L.ezzy;
-  const x = x0 + ox, y = y0;
+  const cheer = cheering(st);
+  const x = x0 + ox, y = y0 - (cheer && Math.floor(st.t / 150) % 2 ? 1 : 0);
   const head = E.LOOKS[st.look];
   const o = E.dressed(st.outfit, st.color);
   const neck = (s: Sprite) => y + E.NECK_DROP + 1 - s.h;
-  p.blit(E.CHAIR, x - 4, y + 3);
+  p.blit(E.CHAIR, x - 4, y0 + 3);
   if (st.away) return;
   const t = st.t;
-  const shut = !st.still && eyesShut(t);
+  const shut = !st.still && (st.doze || eyesShut(t));
   const face = shut ? head.blink : head;
-  if (st.ezzy === 'wave') {
-    const f = st.still ? 0 : Math.floor(t / 220) % 2;
+  if (st.ezzy === 'wave' || cheer) {
+    const f = st.still ? 0 : Math.floor(t / (cheer ? 150 : 220)) % 2;
     p.blit(face.smile, x - 1, neck(face.smile));
     p.blit(o.body, x, y - o.top);
     p.blit(o.wave[f], x + o.waveAt[0], y + o.waveAt[1]);
@@ -686,7 +754,10 @@ function drawEzzy(p: Pix, L: Layout, st: SceneState, ox: number) {
   // Leaning in: the head comes a pixel forward and down; the collar covers the neck.
   const lean = st.lean && st.ezzy === 'type' ? 1 : 0;
   const hs = st.ezzy === 'glance' ? front : side;
-  const hx = x - 1 + lean, hy = neck(hs) + lean;
+  // Nodding off: his chin sinks, comes up a little, sinks again.
+  const nod = st.doze && !st.still ? 2 + (Math.floor(t / 1900) % 3 === 0 ? 1 : 0) : 0;
+  const hx = x - 1 + lean + (nod ? 1 : 0), hy = neck(hs) + lean + nod;
+  if (nod) snore(p, hx + 13, hy - 4, t);
   p.blit(hs, hx, hy);
   // After dark the Mac lights his screen side (a sunset through the window takes that side over).
   const screenLit = lampOn(st) && !sunsetRim(st);
@@ -707,6 +778,15 @@ function drawEzzy(p: Pix, L: Layout, st: SceneState, ox: number) {
   const f = st.typing && !st.still ? Math.floor(t / 130) % 2 : 0;
   p.blit(o.type[f], x + o.typeAt[0], y + o.typeAt[1]);
   if (screenLit) screenRim(p, o.type[f], x + o.typeAt[0], y + o.typeAt[1]);
+}
+
+/** Two Zs drift up from his head. */
+function snore(p: Pix, x: number, y: number, t: number) {
+  for (const off of [0, 0.5]) {
+    const f = (t / 3600 + off) % 1;
+    if (f < 0.08 || f > 0.86) continue;
+    text(p, 'Z', x + Math.round(f * 7 + Math.sin(f * 9) * 1.5), y - Math.round(f * 14), C.k);
+  }
 }
 
 /** What the screen's rim catches: skin, hair and his top. Glasses, outlines and the mouth stay as they are. */
@@ -751,15 +831,43 @@ function rimLight(p: Pix, s: Sprite, x: number, y: number) {
 
 /* ------------------------------------------------------------------ Mac screen */
 
+/** One round of what MonkeyClaw does, told on the Mac: ms, and when each of its three words comes up. */
+const CLAW_MS = 4200;
+const CLAW_WORDS: readonly [number, string, number][] = [[0, 'ATTACK', C.X], [1400, 'FIX IT', C.y], [2600, 'BLOCKED', C.g]];
+
+/** Raw Markdown, and the same words as a document: what Downright does, on the Mac's 32 × 20 screen. */
+const mdPix = { raw: new Pix(F.SCREEN.w, F.SCREEN.h), doc: new Pix(F.SCREEN.w, F.SCREEN.h), word: new Pix(24, 5), done: false };
+function markdown() {
+  const { raw, doc, word } = mdPix;
+  if (mdPix.done) return mdPix;
+  mdPix.done = true;
+  raw.rect(0, 0, raw.w, raw.h, k);
+  text(raw, '#', 2, 2, C.y);
+  text(raw, 'HELLO', 8, 2, C.L);
+  text(raw, '-[X]', 2, 9, C.E);
+  raw.hline(20, 11, 9, C.m);
+  text(raw, '-[ ]', 2, 15, C.E);
+  raw.hline(20, 17, 6, C.m);
+  doc.rect(0, 0, doc.w, doc.h, C.p);
+  // The heading, set big.
+  text(word, 'HELLO', 0, 0, 1);
+  for (let j = 0; j < 8; j++) for (let i = 0; i < 24; i++) if (word.get(i, (j * 5) >> 3)) doc.px(3 + i, 1 + j, k);
+  for (const [y, w, done] of [[11, 15, 1], [16, 11, 0]] as const) {
+    doc.rect(3, y, 4, 4, C.B);
+    if (!done) doc.rect(4, y + 1, 2, 2, C.p);
+    doc.hline(10, y + 1, w, done ? C.P : C.m);
+  }
+  return mdPix;
+}
+
 const SCREEN_ART: Partial<Record<ObjectId, (p: Pix, x: number, y: number, st: SceneState, since: number) => void>> = {
-  downright(p, x, y) {
-    p.rect(x + 3, y + 2, 26, 16, C.p);
-    p.hline(x + 3, y + 2, 26, C.P);
-    for (const [i, c] of [C.r, C.y, C.g].entries()) p.px(x + 4 + i * 2, y + 2, c);
-    text(p, '#', x + 5, y + 5, C.D);
-    p.hline(x + 10, y + 7, 12, C.k);
-    for (let j = 0; j < 3; j++) p.hline(x + 5, y + 11 + j * 2, j === 1 ? 14 : 19, C.m);
-    p.hline(x + 5, y + 13, 5, C.B);
+  downright(p, x, y, st, since) {
+    // Plain Markdown, and a line sweeping across that turns it into a document.
+    const { raw, doc } = markdown();
+    const t = since % 3400;
+    const edge = st.still ? F.SCREEN.w : Math.round(Math.max(0, Math.min(1, (t - 600) / 700)) * (F.SCREEN.w + 1));
+    for (let j = 0; j < F.SCREEN.h; j++) for (let i = 0; i < F.SCREEN.w; i++) p.px(x + i, y + j, (i < edge ? doc : raw).get(i, j));
+    if (edge > 0 && edge < F.SCREEN.w) p.vline(x + edge, y, F.SCREEN.h, C.E);
   },
   caveira(p, x, y) {
     const cx = x + 10, cy = y + 3;
@@ -770,30 +878,29 @@ const SCREEN_ART: Partial<Record<ObjectId, (p: Pix, x: number, y: number, st: Sc
     p.hline(cx + 5, cy + 2, 3, C.k);
   },
   monkeyclaw(p, x, y, st, since) {
-    const fixed = st.still || since % 2400 > 1100;
-    // A shield that goes from breached to fixed.
-    const sx = x + 4, sy = y + 3;
-    p.rect(sx, sy, 9, 8, fixed ? C.g : C.X);
-    p.rect(sx + 1, sy + 8, 7, 2, fixed ? C.g : C.X);
-    p.rect(sx + 3, sy + 10, 3, 1, fixed ? C.g : C.X);
-    if (fixed) {
-      p.px(sx + 2, sy + 5, C.p); p.px(sx + 3, sy + 6, C.p); p.px(sx + 4, sy + 5, C.p); p.px(sx + 5, sy + 4, C.p); p.px(sx + 6, sy + 3, C.p);
-    } else {
-      p.px(sx + 4, sy + 2, C.p); p.px(sx + 3, sy + 4, C.p); p.px(sx + 5, sy + 5, C.p); p.px(sx + 4, sy + 7, C.p);
-    }
-    text(p, '1ST', x + 16, y + 4, C.y);
-    p.hline(x + 16, y + 11, 11, C.y);
+    // Attack, fix, blocked: the loop, a word at a time, under the shield it's all about.
+    const t = st.still ? CLAW_MS - 1 : since % CLAW_MS;
+    const i = CLAW_WORDS.findLastIndex(([at]) => t >= at);
+    const [at, word, color] = CLAW_WORDS[i];
+    const q = t - at;
+    const jolt = i === 0 && q > 380 && q < 620 ? (Math.floor(q / 40) % 2 ? 1 : -1) : 0;
+    const sx = x + 12 + jolt, sy = y + 1;
+    const c = i === 0 ? (q > 380 ? C.X : C.m) : i === 1 ? (q > 600 ? C.y : C.X) : C.g;
+    p.rect(sx, sy, 9, 7, c);
+    p.rect(sx + 1, sy + 7, 7, 2, c);
+    p.rect(sx + 3, sy + 9, 3, 1, c);
+    if (i === 2) for (const [a, b] of [[2, 4], [3, 5], [4, 4], [5, 3], [6, 2]]) p.px(sx + a, sy + b, C.p);
+    else if (c === C.X) for (const [a, b] of [[4, 0], [5, 1], [4, 2], [3, 3], [4, 4], [5, 5], [4, 6], [4, 7]]) p.px(sx + a, sy + b, k);
+    text(p, word, x + 16 - Math.floor((word.length * 4 - 1) / 2), y + 14, color);
   },
-  kutta(p, x, y) {
-    const bands = [C.D, C.B, C.b, C.g, C.y, C.r];
-    for (let j = 0; j < 16; j++)
-      for (let i = 0; i < 28; i++) {
-        const dx = i - 15, dy = (j - 11) * 1.8;
-        const r = Math.sqrt(dx * dx + dy * dy);
-        p.px(x + 2 + i, y + 2 + j, bands[Math.max(0, Math.min(5, 5 - Math.floor(r / 3)))]);
-      }
-    p.rect(x + 9, y + 11, 14, 3, C.k);
-    p.rect(x + 13, y + 9, 6, 2, C.k);
+  kutta(p, x, y, st) {
+    // The tunnel's readout: the colors' scale up the side, and how much the car drags.
+    for (let j = 0; j < 18; j++) p.hline(x + 1, y + 1 + j, 3, [C.X, C.y, C.g, C.b, C.B, C.D][Math.floor(j / 3)]);
+    const f = st.tunnel?.drag ?? 1;
+    text(p, 'DRAG', x + 8, y + 2, C.L);
+    text(p, f.toFixed(1) + 'X', x + 8, y + 9, f > 1.6 ? C.X : C.E);
+    p.rect(x + 8, y + 16, 22, 2, C.K);
+    p.rect(x + 8, y + 16, Math.max(2, Math.min(22, Math.round(f * 5))), 2, f > 1.6 ? C.X : C.g);
   },
   etch(p, x, y) {
     p.rect(x + 3, y + 2, 26, 16, C.G);
@@ -869,6 +976,14 @@ function drawScreen(p: Pix, L: Layout, st: SceneState, ox: number) {
   const x = L.imac[0] + ox + F.SCREEN.x, y = L.imac[1] + F.SCREEN.y;
   const { w, h } = F.SCREEN;
   p.rect(x, y, w, h, k);
+  if (cheering(st)) {
+    const e = st.t - st.cheer!.t0;
+    if (e < 160) return;
+    if (Math.floor(e / 260) % 2) p.rect(x, y, w, h, C.G);
+    text(p, st.cheer!.word, x + 2, y + 8, C.L, x + w);
+    for (let i = 0; i < 9; i++) p.px(x + 2 + ((i * 11 + 3) % (w - 4)), y + 1 + ((Math.floor(e / 45) + i * 5) % (h - 2)), [C.y, C.r, C.E, C.g][i % 4]);
+    return;
+  }
   const art = st.active && SCREEN_ART[st.active];
   if (art) {
     art(p, x, y, st, st.t - st.activeT0);
@@ -952,6 +1067,7 @@ export function drawScene(p: Pix, L: Layout, st: SceneState) {
   room(p, L.floor, L.ezzy[0] + ox + 20, L.h - L.floor);
   L.furniture(p, ox, st);
   if (st.weather === 'rain') rainOnWall(p, L, st, ox);
+  drawBoard(p, L.board[0] + ox, L.board[1], st.notes, !!st.boardOn);
   lightSwitch(p, L.lightSwitch[0] + ox, L.lightSwitch[1], st.phase === 'night');
   for (const id of ORDER) {
     const s = L.spots[id];
@@ -1300,9 +1416,10 @@ const WIDE: Layout = {
   lamp: [136, 27],
   lightSwitch: [150, 38],
   window: [160, 8, 86, 50],
+  board: [60, 11],
   cardY: 108,
   spots: {
-    argyph: { at: [64, 12], box: [64, 12, 40, 25], hit: [62, 10, 44, 30], tag: [84, 37], drop: 4 },
+    argyph: { at: [60 + STICKY_AT[0], 11 + STICKY_AT[1]], box: [60 + STICKY_AT[0], 11 + STICKY_AT[1], 13, 13], hit: [59 + STICKY_AT[0], 8 + STICKY_AT[1], 16, 16], tag: [66 + STICKY_AT[0], 24 + STICKY_AT[1]], drop: 3 },
     coops: { at: [110, 18], box: [110, 18, 18, 14], hit: [108, 16, 22, 18], tag: [119, 32], drop: 4 },
     mathpilot: { at: [14, 31], box: [14, 31, 7, 15], hit: [12, 28, 11, 19], tag: [17, 46], drop: 3 },
     dishwatch: { at: [40, 37], at2: [8, 65], box: [8, 37, 47, 43], hit: [4, 34, 54, 48], tag: [28, 80], drop: 4 },
@@ -1315,6 +1432,10 @@ const WIDE: Layout = {
     izu: { at: [108, 15], box: [108, 15, 18, 14], hit: [106, 13, 22, 18], tag: [117, 29], drop: 4 },
   },
   furniture(p, ox, st) {
+    // Past the ends of the desk, for screens wide enough to see it: the door, and a bookcase.
+    door(p, ox - 48, 30, WIDE.floor);
+    bookcase(p, ox + 264, 36, WIDE.floor + 8);
+    p.blit(F.PLANT, ox + 276, 26);
     // Kitchenette on the left: shelf, counter, green cabinet, faucet.
     shelf(p, ox + 4, 46, 54);
     p.blit(F.PLANT, ox + 25, 34);
@@ -1367,9 +1488,10 @@ const TALL: Layout = {
   lamp: [63, 88],
   lightSwitch: [108, 60],
   window: [50, 6, 68, 44],
+  board: [2, 4],
   cardY: 160,
   spots: {
-    argyph: { at: [3, 6], box: [3, 6, 40, 25], hit: [1, 4, 44, 30], tag: [12, 31], drop: 3 },
+    argyph: { at: [2 + STICKY_AT[0], 4 + STICKY_AT[1]], box: [2 + STICKY_AT[0], 4 + STICKY_AT[1], 13, 13], hit: [1 + STICKY_AT[0], 2 + STICKY_AT[1], 15, 16], tag: [8 + STICKY_AT[0], 17 + STICKY_AT[1]], drop: 3 },
     coops: { at: [25, 38], box: [25, 38, 18, 14], hit: [23, 36, 22, 18], tag: [34, 52], drop: 3 },
     monkeyclaw: { at: [54, 29], at2: [74, 41], box: [54, 29, 33, 21], hit: [52, 24, 38, 28], tag: [63, 54], drop: 3, glow: true },
     mathpilot: { at: [5, 54], box: [5, 54, 7, 15], hit: [1, 51, 15, 19], tag: [8, 69], drop: 3 },
@@ -1379,7 +1501,7 @@ const TALL: Layout = {
     flowe: { at: [67, 125], box: [67, 125, 8, 13], hit: [61, 118, 15, 20], tag: [71, 143], drop: 3 },
     caveira: { at: [76, 125], box: [76, 125, 16, 13], hit: [76, 116, 17, 22], tag: [83, 143], drop: 9 },
     downright: { at: [94, 127], box: [94, 127, 25, 11], hit: [93, 118, 27, 20], tag: [106, 143], drop: 3 },
-    izu: { at: [26, 36], box: [26, 36, 18, 14], hit: [24, 34, 22, 18], tag: [35, 50], drop: 1 },
+    izu: { at: [28, 37], box: [28, 37, 18, 14], hit: [26, 36, 22, 17], tag: [37, 51], drop: 1 },
   },
   furniture(p, ox, st) {
     const [wx, wy, ww, wh] = TALL.window;

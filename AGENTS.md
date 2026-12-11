@@ -1,6 +1,6 @@
 # ezzyrappeport.com
 
-Ezzy Rappeport's personal site. The home page is a small pixel-art room: Ezzy at his desk, and every featured project is an object in the room. Every page is plain, calm and readable, and the room is the one thing on the site you play with.
+Ezzy Rappeport's personal site. The home page is a small pixel-art room: Ezzy at his desk, and every featured project is an object in the room. Each project page opens with that object's pixels turning into a small toy about the project (`src/toys/`). Everything else is plain, calm and readable.
 
 ## Stack
 - **Astro, static, TypeScript (strict).** Pages are plain HTML. JavaScript only appears where the room needs it.
@@ -12,6 +12,7 @@ Ezzy Rappeport's personal site. The home page is a small pixel-art room: Ezzy at
 - **Approved wording:** `oneLiner` and everything in `src/data/site.ts` are Ezzy's picks. Don't reword them without asking.
 - **Real facts only:** use no invented numbers, roles, results or UI. A visual of something that isn't a real capture has to say what it is.
 - **Missing material:** goes in a project's `todo` and shows as a visible placeholder. Never fake it.
+- **Timeless:** describe each project as what it is, in the present. No "coming next", release plans or anything else that needs an edit just because time passed (Ezzy, Thu 10 Dec 2026).
 - **Names:** "Ezzy Rappeport" in public, never "Eliezer". Collaborators are credited by real name: Justin Lee and George Gong.
 
 ## Quality bar

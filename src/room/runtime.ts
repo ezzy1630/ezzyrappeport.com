@@ -8,7 +8,7 @@
  */
 import { Pix } from './gfx.ts';
 import { glowStrength, LEVELS, LIGHT, palette32, SCREEN_TINT, type Glow, type Phase } from './palette.ts';
-import { drawScene, lampLit, lampOn, lightMask, screenRect, GULL_MS, HOP_MS, LAYOUTS, type Layout, type ObjectId, type Rect, type SceneState } from './scene.ts';
+import { drawScene, lampLit, lampOn, lightMask, screenRect, CHEER_MS, GULL_MS, HOP_MS, LAYOUTS, type Layout, type ObjectId, type Rect, type SceneState } from './scene.ts';
 import { pacificToday, PHASE_SUN, phaseOf, sunPosition, weatherFromCode, type Sun, type Weather } from './sky.ts';
 import type { LiveData, PublicCommit, RoomProject } from './contract.ts';
 import { commitAge, liveCommits } from '../lib/commits.ts';
@@ -16,13 +16,17 @@ import { DEFAULT_LOOK, LOOKS, type Look } from './sprites/ezzy-heads.ts';
 import { COLORS, DEFAULT_COLOR, DEFAULT_OUTFIT, OUTFITS, type ColorName, type OutfitName } from './sprites/ezzy.ts';
 import { spriteAnchor } from './sprites/index.ts';
 import { createZoom, LEFT_KEY } from './zoom.ts';
+import { HANGING, notePixels } from './board.ts';
+import { fetchActivity, tagText, type Activity } from './presence.ts';
+import { SECTION, Tunnel } from './tunnel.ts';
+import { sound } from '../lib/sound.ts';
 import { siteTheme } from '../lib/theme.ts';
 
 export interface RoomConfig {
   projects: RoomProject[];
   live: LiveData;
   location: { lat: number; lon: number; timeZone: string };
-  /** Honor ?t=21:00, ?w=fog, ?ezzy=a|b|c|d, ?outfit=hoodie|polo and ?color=forest|cobalt|cream overrides (dev and the room lab only). */
+  /** Honor ?t=21:00, ?w=fog, ?now=push|busy|doze, ?ezzy=a|b|c|d, ?outfit=hoodie|polo and ?color=forest|cobalt|cream overrides (dev and the room lab only). */
   overrides: boolean;
 }
 
@@ -59,6 +63,8 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   // The wall switch, and the pendant lamp over the desk (wide room only), both flip night mode.
   const switchBtns = [...root.querySelectorAll<HTMLButtonElement>('[data-switch]')];
   const imacHit = root.querySelector<HTMLElement>('[data-imac]');
+  const ezzyTag = ezzyHit.querySelector<HTMLElement>('[data-ezzy-tag]');
+  const boardBtn = root.querySelector<HTMLButtonElement>('[data-board]');
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
@@ -152,19 +158,44 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     const steps: [number, boolean][] = [[70, false], [120, true], [210, false], [250, true], [330, false]];
     for (const [ms, off] of steps) flickers.push(window.setTimeout(() => set(off), ms));
   }
-  const flipLight = () => {
+  const flipLight = (e: MouseEvent) => {
     const night = st.phase !== 'night';
+    sound.flip(night);
     const flip = () => {
       siteTheme()?.set(night);
       updatePhase();
       if (night) flicker();
       if (!st.still) frame();
     };
-    const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
-    if (!st.still && doc.startViewTransition) doc.startViewTransition(flip);
-    else flip();
+    if (st.still || !document.startViewTransition) flip();
+    else {
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      spread(document.startViewTransition(flip), r.left + r.width / 2, r.top + r.height / 2);
+    }
     wake();
   };
+  /** The new light reaches the rest of the page from the switch outwards, in big pixels. */
+  function spread(vt: ViewTransition, x: number, y: number) {
+    const html = document.documentElement;
+    html.classList.add('vt-light');
+    vt.finished.finally(() => html.classList.remove('vt-light'));
+    vt.ready.then(() => {
+      const w = innerWidth, h = innerHeight, far = Math.hypot(Math.max(x, w - x), Math.max(y, h - y));
+      const cell = Math.max(14, Math.round(far / 46)), steps = Math.ceil(far / cell) + 1;
+      const ring = (r: number) => {
+        // A circle drawn on a grid: the right half's corners going down, then the left half's coming back up.
+        const half: [number, number][] = [];
+        for (let j = -r; j < r; j++) {
+          const n = Math.round(Math.sqrt(Math.max(0, r * r - (j + 0.5) ** 2)));
+          half.push([n, j], [n, j + 1]);
+        }
+        const pts = [...half, ...half.reverse().map(([n, j]) => [-n, j])];
+        return `polygon(${pts.map(([a, b]) => `${x + a * cell}px ${y + b * cell}px`).join(',')})`;
+      };
+      const frames = Array.from({ length: steps }, (_, i) => ({ clipPath: ring(i + 1), easing: 'steps(1, jump-end)' }));
+      html.animate(frames, { duration: 620, easing: 'cubic-bezier(0.45, 0.05, 0.55, 0.95)', pseudoElement: '::view-transition-new(root)' });
+    }, () => {});
+  }
   for (const b of switchBtns) b.addEventListener('click', flipLight);
   const fogNote = root.querySelector<HTMLElement>('[data-fog]');
   const windowNote = root.querySelector<HTMLElement>('[data-window-note]');
@@ -258,8 +289,8 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     const name = cs.getPropertyValue('--layout').trim() === 'tall' ? 'tall' : 'wide';
     const nextL = LAYOUTS[name];
     const sw = stage.clientWidth;
-    // Phones: enough columns to cover the stage (a sliver over the edge is clipped), never a gap.
-    const nextW = name === 'tall' ? Math.max(nextL.w, Math.ceil(sw / s)) : nextL.w;
+    // Enough columns to cover the stage, edge to edge (a sliver over the edge is clipped).
+    const nextW = Math.max(nextL.w, Math.ceil(sw / s));
     const nextDpr = Math.max(1, Math.round(s * (window.devicePixelRatio || 1))) / s;
     if (nextL === L && s === scale && nextW === W && nextDpr === dpr && img) return;
     L = nextL;
@@ -352,12 +383,15 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     dirty = true;
   }
 
-  function frame() {
+  function frame(all = zoom.busy) {
     if (!img || !img32 || !offCtx || !off) return;
     drawScene(pix, L, st);
     const d = pix.d;
-    for (let i = 0; i < d.length; i++) img32[i] = pals[mask[i]][d[i]];
-    offCtx.putImageData(img, 0, 0);
+    // Only the part the canvas shows gets its colors, unless the zoom's camera is looking past its edges.
+    const [x0, w, h] = all ? [0, AW, AH] : [MX, W, L.h];
+    for (let y = 0; y < h; y++)
+      for (let i = y * AW + x0, end = i + w; i < end; i++) img32[i] = pals[mask[i]][d[i]];
+    offCtx.putImageData(img, 0, 0, x0, 0, w, h);
     ctx!.imageSmoothingEnabled = false;
     const k = canvas.width / W;
     ctx!.clearRect(0, 0, canvas.width, canvas.height);
@@ -393,7 +427,10 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
           a.tabIndex = want ? 0 : -1;
           a.setAttribute('aria-hidden', want ? 'false' : 'true');
         }
-        if (want && animate) kick(id, 1);
+        if (want && animate) {
+          kick(id, 1);
+          setTimeout(() => sound.thud(0.2 + Math.random() * 0.5), 240);
+        }
       }
     }
     if (range && when) {
@@ -478,6 +515,56 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     range.addEventListener('pointercancel', () => ((down = null), root.removeAttribute('data-scrub')));
   }
 
+  /* ---------------------------------------------------------------- the first visit: the desk fills up */
+
+  // Once a session, the room opens empty but for Ezzy and the desk, close up (on a desktop), and everything
+  // he's made lands on it in the order he made it, the date ticking by. Then the camera eases back and the
+  // page is there. Anything the visitor does ends it at once. The inline script in Room.astro decides whether
+  // it plays (before first paint) and drops it by itself if this never runs.
+  let intro = root.hasAttribute('data-intro') && !reduce.matches;
+  const introDate = root.querySelector<HTMLElement>('[data-intro-date]');
+  let introTimers: number[] = [];
+  function playIntro() {
+    links.forEach((a) => a.setAttribute('data-gone', ''));
+    const at = (ms: number, fn: () => void) => introTimers.push(window.setTimeout(fn, ms));
+    const days = [...new Set([...projects.values()].map(sinceOf))].sort((a, b) => a - b);
+    const label = (ms: number) => new Date(ms).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+    if (introDate) introDate.textContent = label(start);
+    const from = 420, gap = 1500 / days.length;
+    days.forEach((d, i) =>
+      at(from + i * gap, () => {
+        applyDate(d, true);
+        if (introDate) introDate.textContent = label(d);
+        wake();
+      }),
+    );
+    at(from + days.length * gap + 60, () => {
+      applyDate(todayMs, true);
+      if (introDate) introDate.textContent = 'Today';
+    });
+    at(from + days.length * gap + 620, () => endIntro(false));
+    for (const type of INTRO_ENDS) addEventListener(type, skipIntro, { passive: true });
+  }
+  const INTRO_ENDS = ['pointerdown', 'keydown', 'wheel', 'touchmove', 'scroll'] as const;
+  function skipIntro() {
+    endIntro(true);
+  }
+  function endIntro(now: boolean) {
+    if (!intro) return;
+    intro = false;
+    introTimers.forEach(clearTimeout);
+    for (const type of INTRO_ENDS) removeEventListener(type, skipIntro);
+    applyDate(todayMs, !now);
+    root.setAttribute('data-settling', '');
+    window.setTimeout(() => {
+      root.removeAttribute('data-intro');
+      root.removeAttribute('data-settling');
+      syncDemo();
+      if (!st.still && onScreen() && !st.active) wave(1600);
+    }, now ? 320 : 680);
+    if (now) root.setAttribute('data-hurry', '');
+  }
+
   /* ---------------------------------------------------------------- selection and the card */
 
   let selected: ObjectId | null = null;
@@ -490,10 +577,11 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     return id !== null && st.objects.get(id)?.in === true;
   }
   function setActive() {
-    const user = [selected, hovered, focused].find(onDesk) ?? null;
+    const user = ([selected, hovered, focused].find(onDesk) ?? null) as ObjectId | null;
     const next = user ?? (onDesk(demo) ? demo : null);
     const changed = next !== st.active;
     if (changed) {
+      if (next === 'monkeyclaw' && user) setTimeout(() => sound.thud(0.2), 240);
       st.active = next;
       st.activeT0 = st.t;
       links.forEach((a, id) => a.toggleAttribute('data-on', id === next));
@@ -513,6 +601,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   }
 
   function showCard(id: ObjectId | null) {
+    const from = card.hidden ? null : card.offsetLeft;
     if (!id) {
       card.hidden = true;
       clearCommitCard();
@@ -532,6 +621,12 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     clearCommitCard();
     card.hidden = false;
     placeCard(spot.box);
+    // Already up for another object: it slides over to this one, and only its words change.
+    if (from === null || st.still) return;
+    const ease = { duration: 300, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' };
+    const dx = from - card.offsetLeft;
+    if (dx) card.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], ease);
+    for (const el of [cardName, cardLine, cardMeta]) el.animate([{ opacity: 0 }, { opacity: 1 }], { ...ease, duration: 220 });
   }
   function placeCard([x, , width]: Rect) {
     // Place it: phones dock it on the floor (CSS); desktop hangs it under the object.
@@ -573,7 +668,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   try {
     demoDone = sessionStorage.getItem('room-demo-done') === '1';
   } catch {}
-  const canDemo = () => onScreen() && !demoDone && !st.still && coarse.matches;
+  const canDemo = () => !intro && onScreen() && !demoDone && !st.still && coarse.matches;
   function pauseDemo() {
     clearTimeout(demoTimer);
     demoTimer = 0;
@@ -669,6 +764,8 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     if (zoom.busy) return;
     // A mouse or a tap shouldn't leave focus behind (it would hold the card open on the way back).
     if (e.detail > 0) (document.activeElement as HTMLElement | null)?.blur?.();
+    sound.zoom();
+    frame(true);
     try {
       zoom.into(id, p.slug, p.href);
     } catch (err) {
@@ -689,8 +786,10 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     if (!slug) return zoom.teardown();
     selected = hovered = null;
     setActive();
+    endIntro(true);
+    sound.zoom(true);
     measure();
-    frame();
+    frame(true);
     const p = [...projects.values()].find((q) => q.slug === slug && q.tier !== 'also');
     try {
       zoom.back(p ? (p.sprite as ObjectId) : null, slug, vt, st.still);
@@ -729,8 +828,12 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     });
     a.addEventListener('pointerleave', (e) => {
       if (e.pointerType !== 'mouse') return;
-      if (hovered === id) hovered = null;
-      setActive();
+      // A beat before letting go, so crossing the gap to the next object doesn't blink the card.
+      setTimeout(() => {
+        if (hovered !== id || a.matches(':hover')) return;
+        hovered = null;
+        setActive();
+      }, 110);
     });
     a.addEventListener('focus', () => {
       prefetch(id);
@@ -757,14 +860,14 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   // Tapping the room anywhere else lets go of the selection.
   stage.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
-    if (t.closest('a[data-id]') || t.closest('[data-card]') || t.closest('[data-ezzy]') || t.closest('[data-imac]') || t.closest('[data-switch]')) return;
+    if (t.closest('a[data-id]') || t.closest('[data-card]') || t.closest('[data-ezzy]') || t.closest('[data-imac]') || t.closest('[data-switch]') || t.closest('[data-board]')) return;
     if (selected) deselect();
     else if (commitShown) hideCommit();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && commitShown) hideCommit();
     if (e.key === 'Escape' && (selected || focused)) {
-      selected = null;
+      selected = hovered = null;
       (document.activeElement as HTMLElement | null)?.blur?.();
       setActive();
     }
@@ -782,7 +885,142 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     order[(i + dir + order.length) % order.length]?.focus();
   });
 
+  /* ---------------------------------------------------------------- Kutta: the car in the tunnel */
+
+  /** Where the pointer is in the tunnel's test section, art px, while it has the car. */
+  let pinch: [number, number] | null = null;
+  // Pressing on the tunnel and dragging moves the car, and that drag isn't a click. (A finger has to have tapped
+  // the tunnel first; until then a drag there scrolls the page.)
+  let dragFrom: readonly [number, number] | null = null;
+  let dragged = false;
+  const tunnelLink = links.get('kutta');
+  tunnelLink?.addEventListener('pointerdown', (e) => {
+    dragged = false;
+    dragFrom = st.active === 'kutta' && !e.button ? [e.clientX, e.clientY] : null;
+    if (dragFrom) tunnelLink.setPointerCapture(e.pointerId);
+  });
+  tunnelLink?.addEventListener('pointermove', (e) => {
+    const at = L.spots.kutta?.at;
+    if (!at) return;
+    if (!dragFrom) return;
+    dragged ||= Math.hypot(e.clientX - dragFrom[0], e.clientY - dragFrom[1]) > 6;
+    if (!dragged) return;
+    const r = core.getBoundingClientRect();
+    const x = (e.clientX - r.left) / scale - at[0] - SECTION[0], y = (e.clientY - r.top) / scale - at[1] - SECTION[1];
+    pinch = [x, y];
+  });
+  for (const type of ['pointerleave', 'pointercancel', 'pointerup'] as const) tunnelLink?.addEventListener(type, () => (pinch = dragFrom = null));
+  tunnelLink?.addEventListener('dragstart', (e) => e.preventDefault());
+  tunnelLink?.addEventListener('click', (e) => {
+    if (dragged) (e.preventDefault(), e.stopImmediatePropagation());
+    dragged = false;
+  }, true);
+  function runTunnel(dt: number) {
+    if (!st.tunnel) return;
+    const on = st.active === 'kutta';
+    // Left alone, the car lifts off the road by itself now and then, so the air (and the drag) has something to say.
+    const self: [number, number] | null = on && !dragFrom && (st.t - st.activeT0) % 5200 > 3400 ? [17, 4] : null;
+    const hit = (st.tunnel as Tunnel).step(dt, on, pinch ?? self);
+    if (hit > 0.3) sound.thud(hit * 0.6);
+  }
+
+  /* ---------------------------------------------------------------- the corkboard: the guestbook */
+
+  type Note = { px: string; name?: string };
+  let hung: Note[] = [];
+  let mine: Note | null = null;
+  function hang() {
+    st.notes = [...(mine ? [mine] : []), ...hung.filter((n) => n.px !== mine?.px)].slice(0, HANGING).map((n) => notePixels(n.px));
+    boardBtn?.toggleAttribute('data-open', true);
+    dirty = true;
+    paintStill();
+    wake();
+  }
+  async function loadNotes() {
+    try {
+      const r = await fetch('/guestbook/notes.json', { signal: AbortSignal.timeout(6000) });
+      const j = r.ok ? await r.json() : null;
+      if (!j?.open) return;
+      hung = j.notes;
+      const own = JSON.parse(localStorage.getItem('guestbook-mine') ?? 'null');
+      // My own, until it's approved (then it's in the list) or a week has gone by.
+      if (own && Date.now() - own.at < 7 * DAY) mine = own;
+      hang();
+    } catch {
+      // No guestbook right now: the board just keeps its index cards.
+    }
+  }
+  boardBtn?.addEventListener('pointerenter', () => ((st.boardOn = true), (dirty = true), wake(), sound.tag()));
+  boardBtn?.addEventListener('pointerleave', () => ((st.boardOn = false), (dirty = true), wake()));
+  boardBtn?.addEventListener('click', async () => {
+    sound.tick();
+    const { openGuestbook } = await import('./guestbook.ts');
+    openGuestbook({
+      notes: hung,
+      mine,
+      pinned(n) {
+        mine = n;
+        hang();
+        sound.pin();
+      },
+    });
+  });
+
   /* ---------------------------------------------------------------- Ezzy */
+
+  // What he's up to, from his public GitHub activity (presence.ts). At it now: he leans in and hardly stops
+  // typing. Something lands while you watch: he cheers. The small hours with nothing going on: he nods off,
+  // but never at first sight, and he wakes up the moment anyone does anything. He's always at the desk.
+  let activity: Activity | null = null;
+  let touched = 0;
+  const pretend = cfg.overrides ? qs.get('now') : null;
+  const busyNow = () => pretend === 'busy' || (activity !== null && Date.now() - activity.at < 15 * 60000);
+  const sleepy = () => {
+    if (pretend === 'doze') return true;
+    const h = Number(clockDate().toLocaleString('en-US', { timeZone: cfg.location.timeZone, hour: 'numeric', hourCycle: 'h23' }));
+    return h >= 1 && h < 6 && !(activity && Date.now() - activity.at < 60 * 60000);
+  };
+  const nameOf = (repo: string) => {
+    for (const p of projects.values()) if (p.repo?.toLowerCase() === repo.toLowerCase()) return p.name;
+    return repo.split('/').pop() ?? repo;
+  };
+  let ezzyTagTimer = 0;
+  function showEzzyTag(ms = 0) {
+    if (!ezzyTag) return;
+    ezzyTag.querySelector('.room-tag-label')!.textContent = tagText(activity, cfg.location.timeZone, clockDate());
+    ezzyTag.hidden = false;
+    clearTimeout(ezzyTagTimer);
+    if (ms) ezzyTagTimer = window.setTimeout(() => (ezzyTag.hidden = true), ms);
+  }
+  function landed(a: Activity) {
+    if (st.still || !a.cheer) return;
+    st.cheer = { t0: st.t, word: a.cheer };
+    showEzzyTag(6000);
+    sound.cheer();
+    wake();
+  }
+  async function checkActivity() {
+    if (document.hidden || !visible) return;
+    const a = await fetchActivity(nameOf);
+    if (!a) return;
+    const fresh = activity !== null && a.id !== activity.id && a.at > activity.at;
+    activity = a;
+    if (fresh) landed(a);
+  }
+  function watchActivity() {
+    void checkActivity();
+    window.setInterval(() => void checkActivity(), 180000);
+    if (pretend === 'push')
+      window.setTimeout(() => landed((activity = { id: 'pretend', at: Date.now(), what: 'Pushed to Downright', cheer: 'PUSHED!' })), 3500);
+  }
+  const stir = () => {
+    touched = st.t;
+    if (!st.doze) return;
+    st.doze = false;
+    wave(900);
+    wake();
+  };
+  for (const type of ['pointermove', 'pointerdown', 'keydown', 'wheel'] as const) addEventListener(type, stir, { passive: true });
 
   let ezzyUntil = 0;
   let nextGlance = 9000 + Math.random() * 5000;
@@ -802,9 +1040,13 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     paintStill();
   }
   ezzyHit.addEventListener('pointerenter', (e) => {
-    if (e.pointerType === 'mouse') (wave(), wake());
+    if (e.pointerType === 'mouse') (wave(), showEzzyTag(), wake());
   });
-  ezzyHit.addEventListener('click', () => (wave(), wake()));
+  ezzyHit.addEventListener('pointerleave', (e) => {
+    if (e.pointerType === 'mouse' && ezzyTag) ezzyTag.hidden = true;
+  });
+  ezzyHit.addEventListener('click', () => (wave(), showEzzyTag(lastPointer === 'mouse' ? 0 : 4000), sound.tag(), wake()));
+  ezzyHit.addEventListener('pointerdown', (e) => (lastPointer = e.pointerType));
 
   // The Mac: tap the screen and it blinks over to the next of the last few public commits, typing it
   // out quickly, with the commit itself on the card (where it can be read and opened).
@@ -928,10 +1170,24 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     }
     if (st.still || (st.gull !== undefined && st.t - st.gull < GULL_MS)) return;
     st.gull = st.t;
+    sound.gull();
     wake();
   });
 
   function behave(dt: number) {
+    const doze = st.t - touched > 20000 && !st.active && !commitShown && st.ezzy === 'type' && sleepy();
+    if (doze !== !!st.doze) {
+      st.doze = doze;
+      dirty = true;
+    }
+    if (doze) {
+      st.typing = false;
+      st.lean = false;
+      st.gaze = undefined;
+      nextBurst = st.t + 800;
+      nextGlance = Math.max(nextGlance, st.t + 6000);
+      return;
+    }
     if (st.ezzy !== 'type' && st.t > ezzyUntil) {
       st.ezzy = 'type';
       dirty = true;
@@ -976,7 +1232,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     }
     const yawn = !st.active && st.ezzy === 'type' && st.t < yawnUntil;
     // He leans in while a new commit types out on the Mac.
-    const lean = st.t < boostUntil;
+    const lean = st.t < boostUntil || (busyNow() && st.typing && !st.active);
     if (gaze !== st.gaze || yawn !== !!st.yawn || lean !== !!st.lean) {
       st.gaze = gaze;
       st.yawn = yawn;
@@ -991,7 +1247,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
     }
     if (st.t > nextBurst) {
       st.typing = !st.typing;
-      nextBurst = st.t + (st.typing ? 1600 + Math.random() * 2600 : 500 + Math.random() * 1500);
+      nextBurst = st.t + (st.typing ? (busyNow() ? 4000 : 1600) + Math.random() * 2600 : (busyNow() ? 250 : 500) + Math.random() * (busyNow() ? 600 : 1500));
     }
     const boosting = st.t < boostUntil;
     if ((st.typing && st.ezzy === 'type' && st.t > holdUntil) || boosting) {
@@ -999,6 +1255,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       if (typedAcc > (boosting ? 40 : 110)) {
         typedAcc = 0;
         dirty = true;
+        if (boosting && st.typed % 2 === 0) sound.key();
         const total = st.commit ? 'EARLIER COMMIT '.length + Math.min(7, st.commit.repo.length) + 8 : 60;
         // Typed out, the commit stays on screen for a long beat, then he types it again.
         if (st.commit && st.typed >= total) st.typed = 0;
@@ -1015,6 +1272,7 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
 
   function kick(id: ObjectId, dir: number) {
     const tag = tags.get(id);
+    sound.tag();
     if (!tag || st.still) return;
     tag.v += dir * 160;
     springing = true;
@@ -1058,9 +1316,11 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
       (st.gull !== undefined && st.t - st.gull < GULL_MS) ||
       (st.hop !== undefined && st.t - st.hop.t0 < HOP_MS) ||
       st.t < boostUntil ||
+      (st.cheer !== undefined && st.t - st.cheer.t0 < CHEER_MS) ||
       [...st.objects.values()].some((o) => st.t - o.t0 < 900);
     acc += dt;
-    if (acc >= (busy ? 33 : 83) || dirty) {
+    if (acc >= (busy ? 15 : 83) || dirty) {
+      runTunnel(acc);
       acc = 0;
       frame();
     }
@@ -1131,14 +1391,21 @@ export function mountRoom(root: HTMLElement, cfg: RoomConfig) {
   // Start: everything on the desk as of today, at the real time of day.
   root.toggleAttribute('data-still', st.still);
   updatePhase();
-  applyDate(todayMs, false);
+  applyDate(intro ? start - 1 : todayMs, false);
+  if (intro) playIntro();
   wake();
   // Weather stays off the load path: nothing is fetched until the page has loaded and gone idle.
   const later = (fn: () => void) =>
     'requestIdleCallback' in window ? requestIdleCallback(fn, { timeout: 2500 }) : setTimeout(fn, 600);
-  const afterLoad = () => later(() => void loadWeather());
+  const afterLoad = () =>
+    later(() => {
+      void loadWeather();
+      void loadNotes();
+      watchActivity();
+      if (!st.still) later(() => (st.tunnel = new Tunnel()));
+    });
   if (document.readyState === 'complete') afterLoad();
   else addEventListener('load', afterLoad, { once: true });
   // A small hello once the room is on screen.
-  if (!st.still) setTimeout(() => onScreen() && !st.still && !st.active && wave(1600), 900);
+  if (!st.still && !intro) setTimeout(() => onScreen() && !st.still && !st.active && wave(1600), 900);
 }

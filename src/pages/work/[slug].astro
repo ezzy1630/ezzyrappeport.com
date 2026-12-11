@@ -1,11 +1,18 @@
 ---
 import type { GetStaticPaths } from 'astro';
-import { render } from 'astro:content';
 import Base from '../../layouts/Base.astro';
 import Sprite from '../../components/room/Sprite.astro';
 import PixelIcon from '../../components/PixelIcon.astro';
 import ProjectFigure from '../../components/ProjectFigure.astro';
+import CaveiraToy from '../../components/toys/CaveiraToy.astro';
+import DishwatchToy from '../../components/toys/DishwatchToy.astro';
+import DownrightToy from '../../components/toys/DownrightToy.astro';
+import EtchToy from '../../components/toys/EtchToy.astro';
+import IzuToy from '../../components/toys/IzuToy.astro';
+import KuttaToy from '../../components/toys/KuttaToy.astro';
+import MonkeyclawToy from '../../components/toys/MonkeyclawToy.astro';
 import Placeholder from '../../components/Placeholder.astro';
+import SoundButton from '../../components/SoundButton.astro';
 import StageTag from '../../components/StageTag.astro';
 import { site } from '../../data/site';
 import { getLiveData } from '../../data/live';
@@ -31,8 +38,6 @@ export const getStaticPaths = (async () => {
 interface Props { project: Project; prev: Project; next: Project }
 const { project, prev, next } = Astro.props;
 const d = project.data;
-const { Content } = await render(project);
-const hasBody = Boolean(project.body?.trim());
 const live = await getLiveData();
 
 // Live star count replaces the static fact on Downright's page when the build could fetch it.
@@ -66,6 +71,35 @@ const headNight = pngs(nightSlices);
 const headVars = Object.entries(slices)
   .map(([m, s]) => `--k-${m}:${s.k};--cols-${m}:${s.cols};--rows-${m}:${s.rows};--cx-${m}:${s.cx};--ox-${m}:${s.obj[0]};--oy-${m}:${s.obj[1]};--ow-${m}:${s.obj[2]};--oh-${m}:${s.obj[3]}`)
   .join(';') + `;--band-gap:${PAGE.gapRem}rem`;
+// What the pixels at the top turn into: something to play with, where a project has it, or its first real capture.
+const TOYS: Record<string, { Toy: typeof KuttaToy; note: string }> = {
+  downright: { Toy: DownrightToy, note: 'A small web version, so you can try the idea here. The real Downright is a native Mac app.' },
+  caveira: { Toy: CaveiraToy, note: 'The skull is the one Caveira’s terminal app opens on.' },
+  dishwatch: { Toy: DishwatchToy, note: 'A toy version of what the camera sees. The real one is below.' },
+  izu: { Toy: IzuToy, note: 'A toy of the idea: main is the train, and every agent builds its next car somewhere of its own.' },
+  etch: { Toy: EtchToy, note: 'A toy version of the tournament, with five wires to get right. Etch’s real designs are Verilog, and the tests are simulation and formal proof.' },
+  monkeyclaw: { Toy: MonkeyclawToy, note: 'A cartoon of what MonkeyClaw does, not a recording of it. The five tricks are the five attacks its real demo runs.' },
+  kutta: { Toy: KuttaToy, note: 'A toy wind tunnel: a small 2D simulation running live in your browser. 1.0× is the car’s drag sitting on the road. Kutta does this in 3D, below.' },
+};
+const toy = TOYS[project.id];
+const Toy = toy?.Toy;
+const capture = toy ? undefined : d.images[0];
+/**
+ * The body, with its pictures where it asks for them: `<!-- image 1 -->` in the Markdown puts images[0] there,
+ * `<!-- images 2 3 -->` two side by side. Images it doesn't mention come first.
+ */
+const parts = (project.rendered?.html ?? '').split(/<!--\s*images? ([\d ]+?)\s*-->/).map((text, i) => {
+  if (i % 2 === 0) return { html: text.trim(), images: [] };
+  return { html: '', images: text.split(' ').map((n) => {
+    const img = d.images[Number(n) - 1];
+    if (!img) throw new Error(`${project.id}: the body asks for image ${n}, and there are ${d.images.length}`);
+    return img;
+  }) };
+}).filter((p) => p.html || p.images.length);
+const placed = new Set(parts.flatMap((p) => p.images));
+const shots = d.images.filter((img) => img !== capture && !placed.has(img));
+const heroNote = toy?.note ?? (capture?.caption && smart(capture.caption));
+
 const tallMedia = `(max-width: ${TALL_MAX_PX}px)`;
 
 // The byline: who made it and when, in one calm line ("Team project with Justin Lee and George Gong · May 2026").
@@ -80,6 +114,17 @@ const started = d.since.toISOString().slice(0, 7);
       // Hand-offs with the room on the home page (src/room/zoom.ts). Runs before first render.
       (function () {
         var d = document.documentElement;
+        // The hero stacks the pixels over the real thing (src/toys/resolve.ts). If its script never arrives, just show it.
+        d.classList.add('js');
+        setTimeout(function () { var h = document.querySelector('[data-hero]'); if (h && !h.hasAttribute('data-mounted')) h.setAttribute('data-resolved', ''); }, 4000);
+        // Coming from another page here: the words settle in a step behind the picture (and it waits for the transition).
+        addEventListener('pagereveal', function (e) {
+          var n = performance.getEntriesByType('navigation')[0];
+          if (!e.viewTransition || (n && n.type !== 'navigate')) return;
+          window.heroArrival = e.viewTransition.finished;
+          d.classList.add('arriving');
+          setTimeout(function () { d.classList.remove('arriving'); }, 1400);
+        }, { once: true });
         var slug = location.pathname.split('/')[2];
         var ss;
         try { ss = sessionStorage; } catch (e) { return; }
@@ -97,6 +142,7 @@ const started = d.since.toISOString().slice(0, 7);
             addEventListener('pagereveal', function (e) {
               if (!e.viewTransition) return arrive();
               d.classList.add('vt-zoom');
+              window.heroArrival = e.viewTransition.finished;
               e.viewTransition.finished.then(function () { d.classList.remove('vt-zoom'); });
             }, { once: true });
           } else arrive();
@@ -121,8 +167,16 @@ const started = d.since.toISOString().slice(0, 7);
           try { from = new URL(document.referrer); } catch (err) { return; }
           if (from.origin !== location.origin || from.pathname !== '/' || history.length < 2) return;
           e.preventDefault();
-          history.back();
-          timer = setTimeout(function () { location.href = '/'; }, 600);
+          var go = function () {
+            history.back();
+            timer = setTimeout(function () { location.href = '/'; }, 600);
+          };
+          // The top of the page turns back into pixels first (src/toys/resolve.ts), for the zoom out to start from.
+          var hero = document.querySelector('[data-hero]');
+          var back = new CustomEvent('herounresolve', { detail: {} });
+          if (hero) hero.dispatchEvent(back);
+          if (back.detail.done) back.detail.done.then(go, go);
+          else go();
         });
       })();
     </script>
@@ -132,29 +186,39 @@ const started = d.since.toISOString().slice(0, 7);
       <PixelIcon name="arrow-left" />
       <span>{site.name}</span>
     </a>
+    <SoundButton class="hush" />
   </nav>
 
   <article class="page project" style={headVars}>
-    <div class="band">
-      <picture class="day">
-        <source media={tallMedia} srcset={head.t.band} />
-        <img class="band-img" src={head.w.band} alt={projectImage(project).alt} decoding="sync" />
-      </picture>
-      <picture class="night">
-        <source media={tallMedia} srcset={headNight.t.band} />
-        <img class="band-img" src={headNight.w.band} alt={projectImage(project).alt} decoding="sync" />
-      </picture>
-      <span class="sprite" transition:name={`sprite-${project.id}`}>
+    <div class="hero" data-hero>
+      <div class="band lip">
         <picture class="day">
-          <source media={tallMedia} srcset={head.t.cut} />
-          <img src={head.w.cut} alt="" decoding="sync" />
+          <source media={tallMedia} srcset={head.t.band} />
+          <img class="band-img" src={head.w.band} alt={projectImage(project).alt} decoding="sync" />
         </picture>
         <picture class="night">
-          <source media={tallMedia} srcset={headNight.t.cut} />
-          <img src={headNight.w.cut} alt="" decoding="sync" />
+          <source media={tallMedia} srcset={headNight.t.band} />
+          <img class="band-img" src={headNight.w.band} alt={projectImage(project).alt} decoding="sync" />
         </picture>
-      </span>
+        <span class="sprite" transition:name={`sprite-${project.id}`}>
+          <picture class="day">
+            <source media={tallMedia} srcset={head.t.cut} />
+            <img src={head.w.cut} alt="" decoding="sync" />
+          </picture>
+          <picture class="night">
+            <source media={tallMedia} srcset={headNight.t.cut} />
+            <img src={headNight.w.cut} alt="" decoding="sync" />
+          </picture>
+        </span>
+      </div>
+      {(Toy || capture) && (
+        <div class="real" data-real>
+          {Toy && <div class="toy-frame"><Toy /></div>}
+          {capture && <ProjectFigure src={capture.src} alt={smart(capture.alt)} hero />}
+        </div>
+      )}
     </div>
+    {heroNote && <p class:list={['hero-note', { scripted: !!toy }]}>{heroNote}</p>}
 
     <header class="head">
       <div class="title-line">
@@ -188,22 +252,24 @@ const started = d.since.toISOString().slice(0, 7);
       </dl>
     )}
 
-    {d.stack.length > 0 && (
-      <p class="stack"><span class="visually-hidden">Built with </span>{d.stack.map((t, i) => <>{i > 0 && <span class="dot" aria-hidden="true"> · </span>}<span class="stack-item">{t}</span></>)}</p>
-    )}
-
-    {(d.images.length > 0 || d.todo.length > 0) && (
+    {(shots.length > 0 || d.todo.length > 0) && (
       <div class="media wide" data-reveal>
-        {d.images.map((img) => <ProjectFigure src={img.src} alt={smart(img.alt)} caption={img.caption && smart(img.caption)} />)}
+        {shots.map((img) => <ProjectFigure src={img.src} alt={smart(img.alt)} caption={img.caption && smart(img.caption)} />)}
         {d.todo.map((t) => <Placeholder text={smart(t)} />)}
       </div>
     )}
 
-    {hasBody && (
-      <div class:list={['prose', { draft: d.draftBody }]} data-reveal>
-        {d.draftBody && <p class="draft-mark"><span class="paper-tag">Draft wording</span><span class="visually-hidden">, not yet approved</span></p>}
-        <Content />
+    {parts.length > 0 && d.draftBody && <p class="draft-mark"><span class="paper-tag">Draft wording</span><span class="visually-hidden">, not yet approved</span></p>}
+    {parts.map((part) => part.images.length ? (
+      <div class:list={['media', 'wide', 'inset', { pair: part.images.length > 1 }]} data-reveal>
+        {part.images.map((img) => <ProjectFigure src={img.src} alt={smart(img.alt)} caption={img.caption && smart(img.caption)} video={img.video} />)}
       </div>
+    ) : (
+      <div class="prose" data-reveal set:html={part.html} />
+    ))}
+
+    {d.stack.length > 0 && (
+      <p class="stack" data-reveal><span>Built with </span>{d.stack.map((t, i) => <><span class="stack-item">{t}{i < d.stack.length - 1 && <span class="dot" aria-hidden="true"> ·</span>}</span>{' '}</>)}</p>
     )}
 
     {d.links.length > 0 && (
@@ -221,14 +287,14 @@ const started = d.since.toISOString().slice(0, 7);
     )}
 
     <nav class="shelf" aria-label="More work" data-reveal>
-      <a class="shelf-item prev" href={projectHref(prev)} rel="prev">
+      <a class="shelf-item prev" href={projectHref(prev)} rel="prev" data-slug={prev.id}>
         <span class="shelf-sprite"><Sprite id={spriteOf(prev)} scale={3} /></span>
         <span class="shelf-label">
           <span class="shelf-dir"><PixelIcon name="arrow-left" />Previous</span>
           <span class="shelf-name">{prev.data.name}</span>
         </span>
       </a>
-      <a class="shelf-item next" href={projectHref(next)} rel="next">
+      <a class="shelf-item next" href={projectHref(next)} rel="next" data-slug={next.id}>
         <span class="shelf-sprite"><Sprite id={spriteOf(next)} scale={3} /></span>
         <span class="shelf-label">
           <span class="shelf-dir">Next<PixelIcon name="arrow-right" /></span>
@@ -246,6 +312,36 @@ const started = d.since.toISOString().slice(0, 7);
        keyboard and screen reader route, so this one stays out of their way. -->
   <a class="desk-pill" href="/" data-desk-pill aria-hidden="true" tabindex="-1"><PixelIcon name="arrow-left" /> Desk</a>
   <script>
+    import { mountHero } from '../../toys/resolve';
+    import { smoothControls } from '../../toys/controls';
+    import { developImages } from '../../lib/develop';
+    import { lightbox } from '../../lib/lightbox';
+    const article = document.querySelector<HTMLElement>('.project')!;
+    smoothControls(article);
+    lightbox(article.querySelectorAll<HTMLAnchorElement>('a.frame'));
+    const nav = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type;
+    if (nav === 'navigate' && !location.hash && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+      developImages(article.querySelectorAll<HTMLImageElement>('.figure:not(.hero) .frame img'));
+    // Off to the project before or after: its sprite goes ahead, up from the shelf to the top of its own page.
+    const held = article.querySelector<HTMLElement>('.band .sprite');
+    article.querySelectorAll<HTMLAnchorElement>('.shelf-item').forEach((a) => {
+      const sprite = a.querySelector<HTMLElement>('.shelf-sprite svg')!;
+      a.addEventListener('click', () => {
+        if (held) held.style.viewTransitionName = 'none';
+        sprite.style.setProperty('view-transition-class', 'sprite');
+        sprite.style.viewTransitionName = `sprite-${a.dataset.slug}`;
+      });
+      addEventListener('pageshow', (e) => {
+        if (!e.persisted) return;
+        sprite.style.viewTransitionName = '';
+        if (held) held.style.viewTransitionName = '';
+      });
+    });
+    const hero = document.querySelector<HTMLElement>('[data-hero]');
+    if (hero?.querySelector('[data-real]')) {
+      hero.setAttribute('data-mounted', '');
+      void mountHero(hero);
+    }
     const pill = document.querySelector<HTMLElement>('[data-desk-pill]');
     if (pill) {
       let lastY = scrollY;
@@ -267,7 +363,9 @@ const started = d.since.toISOString().slice(0, 7);
 
 <style>
   .topbar { padding-top: var(--s-3); }
-  .home-link { justify-self: start; }
+  .topbar { align-items: center; }
+  .home-link { justify-self: start; grid-row: 1; }
+  .topbar :global(.hush) { grid-row: 1; justify-self: end; margin-right: -0.75rem; color: var(--muted); }
 
   .project { padding-top: var(--band-gap); }
 
@@ -286,7 +384,6 @@ const started = d.since.toISOString().slice(0, 7);
     --oy: var(--oy-t);
     --ow: var(--ow-t);
     --oh: var(--oh-t);
-    grid-column: full;
     position: relative;
     overflow: hidden;
     height: calc(var(--rows) * var(--k) * 1px);
@@ -324,9 +421,37 @@ const started = d.since.toISOString().slice(0, 7);
       --oy: var(--oy-w);
       --ow: var(--ow-w);
       --oh: var(--oh-w);
-      grid-column: wide;
     }
   }
+
+  /*
+   * The hero: the band, and the real thing on top of it once its pixels have turned into it (resolve.ts).
+   * Without JavaScript they simply follow each other.
+   */
+  .hero { grid-column: full; position: relative; margin-bottom: calc(var(--lip) * 4); display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; row-gap: var(--s-5); }
+  :global(html.js) .hero > .band,
+  :global(html.js) .hero > .real { grid-area: 1 / 1; }
+  :global(html.js) .hero:not([data-resolved]) > .real { visibility: hidden; }
+  /* What's under it is there from the start. */
+  :global(html.js) .real :global(.panel) { visibility: visible; }
+  /* Resolved, the pixels have done their part (a narrow picture would leave them sticking out at its sides). They
+     come straight back on the way out, for the zoom into the room to start from. */
+  :global(html.js) .hero[data-resolved] > .band { opacity: 0; transition: opacity 0.35s ease; }
+  :global(.hero-pixels) { position: absolute; z-index: 2; pointer-events: none; image-rendering: pixelated; }
+  .real { position: relative; min-width: 0; }
+  .real :global(.frame) { border-inline: 0; border-radius: 0; box-shadow: none; }
+  .hero:has(.panel) { margin-bottom: 0; }
+  .hero-note { grid-column: main; margin-top: 0; }
+  /* On a phone the name comes first; what the toy is can wait. */
+  @media (max-width: 47.99rem) {
+    .hero { order: -2; }
+    .head, .meta, .stats { order: -1; }
+    .hero-note { margin-top: var(--s-6); padding-top: var(--s-4); border-top: var(--hair) solid var(--hairline); }
+  }
+  /* Nothing to play with when scripts are off. (Downright's shows its screenshot then.) */
+  :global(html:not(.js)) .scripted,
+  :global(html:not(.js)) .toy-frame > :global(.toy) { display: none; }
+  :global(html:not(.js)) .toy-frame:has(> :global(.toy)) { display: none; }
 
   /* Header: name, one-liner */
   .head { display: grid; justify-items: start; margin-top: var(--s-6); }
@@ -334,13 +459,18 @@ const started = d.since.toISOString().slice(0, 7);
   /* Arriving from the room without a view transition: the band is already the zoom's last frame, so
      everything else fades in around it. */
   :global(html.zoom-arrive) .topbar,
-  :global(html.zoom-arrive) .project > :not(.band),
+  :global(html.zoom-arrive) .project > :not(.hero),
   :global(html.zoom-arrive footer) {
     animation: zoom-arrive 0.24s cubic-bezier(0.2, 0.7, 0.3, 1) both;
   }
   @keyframes zoom-arrive {
     from { opacity: 0; }
   }
+  :global(html.arriving) .project > :is(.hero-note, .head, .meta, .stats) { animation: settle 0.62s cubic-bezier(0.2, 0.7, 0.2, 1) both 0.1s; }
+  :global(html.arriving) .project > .head { animation-delay: 0.16s; }
+  :global(html.arriving) .project > .meta { animation-delay: 0.23s; }
+  :global(html.arriving) .project > .stats { animation-delay: 0.3s; }
+  @keyframes settle { from { opacity: 0; transform: translateY(14px); } }
   .title-line { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s-4); row-gap: var(--s-2); }
   h1 { font-size: var(--text-h1-project); letter-spacing: -0.02em; line-height: 1.08; }
   .lede {
@@ -364,7 +494,7 @@ const started = d.since.toISOString().slice(0, 7);
   .stats {
     margin-top: var(--s-6);
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
     gap: var(--s-4) var(--s-4);
   }
   .stat.long { grid-column: 1 / -1; }
@@ -378,23 +508,53 @@ const started = d.since.toISOString().slice(0, 7);
   .stat dt { font-size: var(--text-sm); color: var(--muted); }
 
   /* Stack: small print. */
-  .stack { margin-top: var(--s-5); font-size: var(--text-sm); color: var(--muted); line-height: 1.5; }
-  .stats + .stack { margin-top: var(--s-5); }
+  .stack { margin-top: var(--s-7); font-size: var(--text-sm); color: var(--muted); line-height: 1.5; }
   .stack-item { white-space: nowrap; }
 
   /* Images span the wide column on desktop */
   .media { margin-top: var(--s-7); display: grid; gap: var(--s-7); }
+  .media.inset { margin-top: var(--s-6); }
+  @media (min-width: 48rem) { .media.pair { grid-template-columns: 1fr 1fr; gap: var(--s-5); align-items: start; } }
 
-  /* Body */
+  /* Body: headed sections, with pictures between them. */
   .prose { margin-top: var(--s-7); color: var(--ink-soft); }
-  .prose :global(p + p) { margin-top: var(--s-4); }
-  .prose :global(a) { overflow-wrap: anywhere; }
-  /* Draft wording: the text hangs off a pale rule, labelled with a paper tag. */
-  .draft { padding-left: var(--s-5); border-left: 2px solid var(--tag-edge); }
-  .draft-mark { margin-bottom: var(--s-4); line-height: 1; }
+  .draft-mark { margin-top: var(--s-7); line-height: 1; }
+  .draft-mark + .prose { margin-top: var(--s-5); }
   .draft-mark .paper-tag { --fill: var(--tag); }
+  .inset + .prose { margin-top: var(--s-6); }
+  .prose :global(h2) { margin-top: var(--s-7); font-size: 1.5rem; letter-spacing: -0.018em; line-height: 1.2; color: var(--ink); }
+  .prose > :global(h2:first-child) { margin-top: 0; }
+  .inset + .prose > :global(h2:first-child) { margin-top: var(--s-5); }
+  .prose :global(h2 + *) { margin-top: var(--s-3); }
+  .prose :global(p + p),
+  .prose :global(:is(ul, ol, table, pre) + p),
+  .prose :global(p + :is(ul, ol, table, pre)) { margin-top: var(--s-4); }
+  .prose :global(a) { overflow-wrap: anywhere; }
+  /* Steps: the number hangs in a paper square. */
+  .prose :global(ol) { list-style: none; padding: 0; counter-reset: step; display: grid; gap: var(--s-4); }
+  .prose :global(ol > li) { counter-increment: step; position: relative; padding-left: 3rem; min-height: 2rem; }
+  .prose :global(ol > li)::before { content: counter(step); position: absolute; left: 0; top: -0.05em; width: 2rem; height: 2rem; display: grid; place-items: center; font: 500 0.9375rem/1 var(--mono); color: var(--ink); background: var(--card); border: 1px solid var(--rule-deep); border-radius: var(--radius-frame); box-shadow: 2px 2px 0 var(--rule-deep); }
+  .prose :global(strong) { color: var(--ink); }
+  .prose :global(table) { width: 100%; border-collapse: collapse; font-size: 1rem; line-height: 1.4; }
+  .prose :global(:is(th, td)) { padding: 0.7rem 0.9rem 0.7rem 0; text-align: left; vertical-align: top; border-bottom: var(--hair) solid var(--hairline); }
+  .prose :global(:is(th, td):last-child) { padding-right: 0; }
+  .prose :global(th) { font-size: var(--text-sm); font-weight: 560; color: var(--muted); }
+  .prose :global(td:first-child) { font-weight: 560; color: var(--ink); }
+  .prose :global(pre) { padding: var(--s-4); overflow-x: auto; font: 500 0.9375rem/1.7 var(--mono); border-radius: var(--radius-frame); border: 1px solid rgb(36 33 43 / 0.22); box-shadow: 4px 4px 0 var(--rule-deep); }
+  /* A grid of verdicts, each its own color (MonkeyClaw's). */
+  .prose :global(.grades) { table-layout: fixed; border-collapse: separate; border-spacing: 6px; margin-inline: -6px; width: calc(100% + 12px); }
+  .prose :global(.grades :is(th, td)) { border: 0; padding: 0.35rem 0; font-size: 1rem; line-height: 1.25; }
+  .prose :global(.grades thead th) { text-align: center; }
+  .prose :global(.grades tr > :first-child) { width: 6.5rem; vertical-align: middle; }
+  .prose :global(.grades tbody td) { --fill: #e9dfcc; height: 4.5rem; text-align: center; vertical-align: middle; font-weight: 620; color: #2b2130; background: var(--fill); border-radius: var(--radius-frame); box-shadow: inset 0 0 0 1px rgb(43 33 48 / 0.25), inset 0 -5px 0 rgb(43 33 48 / 0.1); }
+  .prose :global(.grades td.yes) { --fill: #9dbd6b; }
+  .prose :global(.grades td.meh) { --fill: #f5d78a; }
+  .prose :global(.grades td.hmm) { --fill: #eda765; }
+  .prose :global(.grades td.no) { --fill: #e88b76; }
+  @media (max-width: 39.99rem) { .prose :global(:is(th, td)) { padding-right: 0.6rem; } .prose :global(h2) { font-size: 1.375rem; } }
 
   /* Links: quiet rows; the label inks its underline on hover. */
+  .stack + .links { margin-top: var(--s-5); }
   .links { list-style: none; padding: 0; margin-top: var(--s-7); border-top: var(--hair) solid var(--hairline); }
   .links li { border-bottom: var(--hair) solid var(--hairline); }
   .link-row {

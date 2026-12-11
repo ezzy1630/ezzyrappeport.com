@@ -16,20 +16,21 @@ export function presentSprites(projects: { sprite: string; since: string }[]): O
 export function posterDataURI(
   layout: keyof typeof LAYOUTS,
   ids: ObjectId[],
-  { phase = 'day', away = false }: { phase?: Phase; away?: boolean } = {},
+  { phase = 'day', away = false, margin = 0 }: { phase?: Phase; away?: boolean; /** Columns of room past each side of the layout. */ margin?: number } = {},
 ): string {
   const L = LAYOUTS[layout];
-  const p = new Pix(L.w, L.h);
+  const W = L.w + margin * 2;
+  const p = new Pix(W, L.h);
   const st = staticState(phase, ids);
   st.away = away;
   drawScene(p, L, st);
-  const m = lightMask(L, L.w, phase, st);
+  const m = lightMask(L, W, phase, st);
   const n = KEYS.length;
   const pal: [number, number, number][] = [];
   for (let lv = 0; lv < 5; lv++) pal.push(...paletteRGB(phase, lv));
   const px = new Uint8Array(p.d.length);
   for (let i = 0; i < px.length; i++) px[i] = pngLevel(m[i]) * n + p.d[i];
-  const png = encodeIndexedPNG(L.w, L.h, px, pal);
+  const png = encodeIndexedPNG(W, L.h, px, pal);
   let bin = '';
   for (const b of png) bin += String.fromCharCode(b);
   return 'data:image/png;base64,' + btoa(bin);

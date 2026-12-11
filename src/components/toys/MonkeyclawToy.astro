@@ -1,0 +1,35 @@
+---
+/** MonkeyClaw's page opens on what it does, acted out: a monkey tricking an AI agent, then fixing the hole (src/toys/monkeyclaw.ts). */
+import { Image } from 'astro:assets';
+import win from '../../assets/projects/monkeyclaw/win.jpg';
+---
+<div class="toy" data-toy-monkeyclaw>
+  <div class="view lip" data-view>
+    <!-- The prize for proving every fix: the photo of the real one. -->
+    <div class="photo" data-photo data-caption="Justin Lee, me and George Gong, right after the win." aria-hidden="true">
+      <Image src={win} alt="" widths={[800, 1280, 1920]} sizes="100vw" loading="lazy" />
+    </div>
+    <canvas data-picture aria-hidden="true"></canvas>
+    <p class="hint" data-hint aria-hidden="true"><span class="paper-tag">Tap a trick</span></p>
+  </div>
+  <div class="panel">
+    <button type="button" class="poke spare" data-poke>Try the next trick</button>
+    <p class="say" data-say>Tap a trick to try it on the AI.</p>
+    <button type="button" class="again" data-again hidden>Start over</button>
+    <p class="mono tally" data-tally></p>
+  </div>
+</div>
+
+<script>
+  import { mountMonkeyclaw } from '../../toys/monkeyclaw';
+  document.querySelectorAll<HTMLElement>('[data-toy-monkeyclaw]').forEach((el) => mountMonkeyclaw(el));
+</script>
+
+<style>
+  .view { background: #f0e2c8; }
+  .photo { position: absolute; inset: 0; }
+  .photo :global(img) { width: 100%; height: 100%; object-fit: cover; object-position: 50% 5%; }
+  .hint { position: absolute; margin: 0; pointer-events: none; }
+  .hint span { position: absolute; transform: translate(-50%, -50%) rotate(-1.5deg); --fill: #fdf8ee; --edge: #2b2130; --text: #2b2130; --shadow: rgb(36 33 43 / 0.3); font-size: 0.8125rem; text-transform: none; }
+  .hint[hidden] { display: none; }
+</style>

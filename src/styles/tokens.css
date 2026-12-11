@@ -67,8 +67,10 @@
   --radius: 10px;
   --radius-frame: 4px; /* images and placeholders: a print on paper, not an app card */
   --tap: 44px;
+  --lip: 3px; /* one pixel of the wooden edge the room and the tops of the pages stand on (base.css .lip) */
 }
 
+@media (max-width: 639px) { :root { --lip: 2px; } }
 @media (min-resolution: 2dppx) {
   :root { --hair: 0.5px; }
 }

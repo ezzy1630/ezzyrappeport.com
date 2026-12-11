@@ -1,0 +1,20 @@
+---
+/** Dish Watch's page opens on its camera's view of a sink, in pixels (src/toys/dishwatch.ts). */
+---
+<div class="toy" data-toy-dishwatch>
+  <div class="view lip" data-view><canvas data-picture aria-hidden="true"></canvas></div>
+  <div class="panel">
+    <button type="button" class="poke spare" data-wash>Wash one</button>
+    <p class="say" data-say>Tap a dish to wash it.</p>
+    <p class="mono tally" data-tally></p>
+  </div>
+</div>
+
+<script>
+  import { mountDishwatch } from '../../toys/dishwatch';
+  document.querySelectorAll<HTMLElement>('[data-toy-dishwatch]').forEach((el) => mountDishwatch(el));
+</script>
+
+<style>
+  .view { background: #d9cfbd; }
+</style>

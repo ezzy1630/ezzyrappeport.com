@@ -33,12 +33,15 @@ const projects = defineCollection({
       facts: z.array(z.object({ label: z.string(), value: z.string() })).default([]),
       links: z.array(z.object({ label: z.string(), href: z.string().url() })).default([]),
       icon: image().optional(),
+      /** Shown where the body says `<!-- image 1 -->` (or `<!-- images 2 3 -->`, side by side); the rest come first. */
       images: z
         .array(
           z.object({
             src: image(),
             alt: z.string(),
             caption: z.string().optional(),
+            /** A film: the picture above is its poster. */
+            video: z.string().url().optional(),
           }),
         )
         .default([]),

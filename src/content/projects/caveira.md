@@ -13,6 +13,9 @@ links:
   - { label: "caveira.app", href: "https://caveira.app" }
 icon: "../../assets/projects/caveira/icon.png"
 images:
+  - src: "../../assets/projects/caveira/desktop.webp"
+    alt: "The Caveira app on a Mac: a chat where the agent changed one line of shipping.tmpl, the four checks that now pass, and an empty project notebook beside it"
+    caption: "The Mac app, after fixing the bug in the practice project it comes with. This run used a test model."
   - src: "../../assets/projects/caveira/terminal-ask.png"
     alt: "The Caveira terminal app, version 0.3.20, asked to find the memory bugs in server.c. It reads the file and starts on the first bug: a 32-byte name buffer that read() fills with up to 128 bytes."
     caption: "The terminal app on a small test server written for this screenshot. It reads the file, then explains the first bug."
@@ -22,4 +25,26 @@ images:
 draftBody: false
 ---
 
-One Go agent runtime sits behind a terminal app, a desktop app for Mac and Windows, and an iPhone app, with the billing site and model proxy in the same repo. Releases go out almost daily.
+## What it is
+
+Caveira is an AI agent for testing how secure software is. You point it at code you own. It finds the holes, shows you how each one breaks, and offers the fix.
+
+## One agent, everywhere you work
+
+The terminal app, the Mac and Windows app, and the iPhone app all run on one agent, written in Go. A chat you start in the terminal is there in the desktop app. The phone follows along, and when the agent wants permission to do something, you can answer from there.
+
+<!-- image 1 -->
+
+## It shows its work
+
+Ask it to find a bug and it reads the code, runs what it needs to, and tells you what it could confirm. Here it got a small test server. It found two memory bugs, confirmed the overflow by building the server and running it, and offered a fix.
+
+<!-- images 2 3 -->
+
+## Why uncensored
+
+Most models turn down security questions, even about your own code. The people who protect software have to think like the people who break it, so Caveira's models answer. It's for testing things you own or have permission to test.
+
+## How it's built
+
+One Go agent runtime sits behind the terminal, desktop and iPhone apps, with the billing site and model proxy in the same repo. Releases go out almost daily.
