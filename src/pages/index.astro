@@ -181,9 +181,9 @@ const personLd = {
   a.row:active { transform: scale(0.985); background: var(--paper-deep); }
   a.row:hover { background: var(--paper-deep); color: inherit; }
   .row:focus-visible { outline-offset: -2px; }
-  /* Every sprite stands on the same line. */
-  .sprite { grid-area: sprite; display: flex; align-items: flex-end; justify-content: center; width: 48px; height: 48px; color: var(--muted); }
-  .sprite :global(svg) { transition: transform 160ms cubic-bezier(0.3, 1.6, 0.5, 1); }
+  /* Phones: level with the name. Wider: every sprite stands on the same line. */
+  .sprite { grid-area: sprite; display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; color: var(--muted); }
+  .sprite :global(svg) { height: auto; transition: transform 160ms cubic-bezier(0.3, 1.6, 0.5, 1); }
   .row:hover .sprite :global(svg) { transform: translateY(-3px); }
   .title { grid-area: title; display: flex; align-items: center; gap: var(--s-3); min-width: 0; }
   .name { font-weight: 620; color: var(--ink); }
@@ -220,6 +220,7 @@ const personLd = {
       align-items: start;
       padding-block: var(--s-5);
     }
+    .sprite { align-items: flex-end; }
     .title { min-height: 1.75rem; }
     /* The text keeps the list's column; the logo leans a little into the gap. */
     .job { --logo-w: 54px; grid-template-columns: 48px minmax(0, 1fr); }

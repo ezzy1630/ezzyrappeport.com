@@ -302,8 +302,6 @@ html.vt-light [data-astro-transition-scope] { view-transition-name: none !import
 .toy .poke:active { transform: scale(0.97); }
 .toy .say { flex: 1 1 8rem; min-width: 0; font-size: var(--text-sm); line-height: 1.35; color: var(--ink-soft); }
 .toy .tally { flex: none; font-size: 0.875rem; color: var(--muted); white-space: nowrap; }
-/* Two lines' worth of room, so a longer line doesn't move the page. */
-@media (max-width: 639px) { .toy .say { min-height: 2.7em; align-content: center; } .toy .panel { flex-wrap: nowrap; } .toy .panel .wide { display: none; } }
 .toy .panel {
   position: relative;
   display: flex;
@@ -314,6 +312,9 @@ html.vt-light [data-astro-transition-scope] { view-transition-name: none !import
   width: min(var(--measure), 100% - var(--gutter) * 2);
   margin: calc(var(--lip) * 4 + var(--s-4)) auto 0;
 }
+/* On a phone, room for the longest line (two lines of it, three on a narrow one), so a new line doesn't move the page. */
+@media (max-width: 639px) { .toy .say { min-height: 2.7em; align-content: center; } .toy .panel { flex-wrap: nowrap; } .toy .panel .wide { display: none; } }
+@media (max-width: 379px) { .toy .say { min-height: 4.05em; } }
 .toy button:not(.bare) { font: inherit; }
 /* Only for a keyboard: everyone else touches the scene. */
 .toy .spare:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

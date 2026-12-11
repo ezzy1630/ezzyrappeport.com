@@ -1,15 +1,17 @@
 ---
 /**
- * The page X's player card frames: the card's video, filling the frame, playing on its own. Nothing else,
- * so it behaves like the media player X expects. The poster is the same card's still.
+ * The card's video, filling the frame. Links posted on X before Fri 11 Dec 2026 carry a player card that
+ * points here: x.com frames it, but X's app opens it as the whole page, so on its own it goes to the site.
  */
 interface Props {
+  /** The page the card is for, e.g. '/'. */
+  page: string;
   title: string;
   video: string;
   poster: string;
   alt: string;
 }
-const { title, video, poster, alt } = Astro.props;
+const { page, title, video, poster, alt } = Astro.props;
 ---
 <!doctype html>
 <html lang="en">
@@ -17,6 +19,9 @@ const { title, video, poster, alt } = Astro.props;
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
+    {/* No referrer, so the home page still plays its opening. */}
+    <meta name="referrer" content="no-referrer" />
+    <script is:inline define:vars={{ page }}>if (window.top === window) location.replace(page);</script>
     <title>{title}</title>
     <style>
       html, body { margin: 0; height: 100%; background: #F5F1EA; overflow: hidden; }

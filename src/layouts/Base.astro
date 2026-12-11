@@ -10,7 +10,7 @@ import SiteFooter from '../components/SiteFooter.astro';
 import Analytics from '@vercel/analytics/astro';
 import SpeedInsights from '@vercel/speed-insights/astro';
 import { site } from '../data/site';
-import { homeImage, X_CARD, type ShareImage } from '../og/cards';
+import { homeImage, type ShareImage } from '../og/cards';
 
 interface Props {
   /** Page title without the site name; omit on the home page. */
@@ -18,7 +18,7 @@ interface Props {
   description: string;
   noindex?: boolean;
   type?: 'website' | 'article';
-  /** Link-preview card (1200×630, drawn live by src/pages/og/): still, video and player. Defaults to the home card. */
+  /** Link-preview card (1200×630, drawn live by src/pages/og/): still and video. Defaults to the home card. */
   image?: ShareImage;
 }
 const { title, description, noindex = false, type = 'website', image = homeImage } = Astro.props;
@@ -27,7 +27,6 @@ const fullTitle = title ? `${title} · ${site.name}` : site.name;
 const canonical = new URL(Astro.url.pathname, site.url).href;
 const ogImage = new URL(image.path, site.url).href;
 const ogVideo = new URL(image.video, site.url).href;
-const ogPlayer = new URL(image.player, site.url).href;
 const xHandle = '@' + new URL(site.contact.x.href).pathname.replace(/^\//, '');
 // Markdown twin for AI agents (src/pages/index.md.ts, work/[slug].md.ts); the home and project pages have one.
 const path = Astro.url.pathname;
@@ -130,16 +129,8 @@ const markdownAlt = path === '/' ? '/index.md' : /^\/work\/[^/]+\/$/.test(path) 
     <meta property="og:video:type" content="video/mp4" />
     <meta property="og:video:width" content="1200" />
     <meta property="og:video:height" content="630" />
-    <meta name="twitter:card" content={X_CARD} />
-    {X_CARD === 'player' && (
-      <>
-        <meta name="twitter:player" content={ogPlayer} />
-        <meta name="twitter:player:width" content="1200" />
-        <meta name="twitter:player:height" content="630" />
-        <meta name="twitter:player:stream" content={ogVideo} />
-        <meta name="twitter:player:stream:content_type" content="video/mp4" />
-      </>
-    )}
+    {/* Not 'player': X's app opens a player card's video page instead of the site (CardPlayer.astro). */}
+    <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:site" content={xHandle} />
     <meta name="twitter:creator" content={xHandle} />
     <meta name="twitter:title" content={fullTitle} />

@@ -27,5 +27,7 @@
   .dots i { display: block; width: 9px; height: 9px; background: linear-gradient(var(--ink), var(--ink)) 0 0 / calc(var(--p, 0) * 100%) 100% no-repeat, var(--rule-deep); transition: width 260ms cubic-bezier(0.2, 0.8, 0.2, 1); }
   @media (hover: hover) { .dots button:hover i { background-color: var(--muted); } }
   .dots [aria-pressed='true'] i { width: 36px; }
+  /* Phones: a whole thumb each. */
+  @media (max-width: 639px) { .dots { margin-right: -17px; } .dots button { min-width: var(--tap); padding: 0 4px; } }
   .dots button:focus-visible { outline-offset: -6px; }
 </style>

@@ -1,7 +1,7 @@
 /**
  * What the link-preview cards show, from the same content the pages use. Pages point their meta here;
  * the endpoints in src/pages/og/ draw each card on request, from the room as it is right now: a PNG (the
- * first frame), an MP4 of the room's loop, and a player page that plays the MP4 (X's player card).
+ * first frame) and an MP4 of the room's loop.
  */
 import { getAlsoProjects, getRoomProjects, spriteOf, toRoomProject, toRoomProp, type Project } from '../lib/projects';
 import { OBJECT_IDS } from '../room/sprites/index';
@@ -16,16 +16,8 @@ export interface ShareImage {
   path: string;
   /** The same card as an eight-second loop, e.g. '/og/home.mp4'. */
   video: string;
-  /** A page that plays the video, for X's player card, e.g. '/og/live/'. */
-  player: string;
   alt: string;
 }
-
-/**
- * X's card type. 'player' plays the card's video (via the /og/live/ page) when X agrees to render it; X
- * may decline player cards that aren't for real audio or video. 'summary_large_image' is the plain still.
- */
-export const X_CARD: 'player' | 'summary_large_image' = 'player';
 
 /** The line under the name on the home card: one of Ezzy's approved facts. */
 export const HOME_LINE = site.facts[0];
@@ -63,7 +55,6 @@ const DRAWN: Record<ObjectId, string> = {
 export const homeImage: ShareImage = {
   path: '/og/home.png',
   video: '/og/home.mp4',
-  player: '/og/live/',
   alt: `${site.name}, ${HOME_LINE}. A pixel drawing of Ezzy at his desk, typing at a Mac, in a small room full of his projects, with a window onto the Santa Cruz coast.`,
 };
 
@@ -71,7 +62,6 @@ export function projectImage(p: Project): ShareImage {
   return {
     path: `/og/work/${p.id}.png`,
     video: `/og/work/${p.id}.mp4`,
-    player: `/og/live/work/${p.id}/`,
     alt: `${p.data.name}, by ${site.name}. A pixel drawing from Ezzy's room: ${DRAWN[roomObject(p)]}.`,
   };
 }

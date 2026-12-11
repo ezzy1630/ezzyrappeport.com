@@ -518,6 +518,11 @@ const alt = `Pixel drawing of Ezzy at his desk, typing at a Mac, in a small room
     .room-tag-label { font-size: 14px; padding: 5px 8px; }
   }
 
+  /* At two px per art px the tags crowd each other: smaller paper. */
+  @media (max-width: 359px), (min-width: 640px) and (max-width: 799px) {
+    .room-tag-label { font-size: 11px; padding: 3px 5px; }
+  }
+
   /* The card: name and one-liner. Desktop shows it on hover; phones pin it on the first tap. */
   .room-card {
     position: absolute;

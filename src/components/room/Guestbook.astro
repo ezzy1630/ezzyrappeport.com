@@ -86,5 +86,7 @@ import PixelIcon from '../PixelIcon.astro';
     .inside { padding: var(--s-2) var(--gutter) var(--s-6); }
     .cols { grid-template-columns: minmax(0, 1fr); }
     .draw { max-width: 24rem; width: 100%; margin-inline: auto; }
+    /* As big as fits with everything under it, down to the line that says it was sent. */
+    canvas { width: min(100%, max(13rem, 100svh - 24rem)); justify-self: center; }
   }
 </style>
